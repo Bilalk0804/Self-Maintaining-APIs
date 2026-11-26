@@ -639,15 +639,15 @@ Production integrations are intentionally deferred behind typed, fake-first inte
 | OpenAPI surface indexer and semantic differ | **Implemented, tested** | 0.17 s for 7.9 MB; zero phantom diffs in the self-diff control |
 | Surface Map derivation (Stripe, PayPal) | **Implemented, tested** | 585 Stripe operations, cross-validated against the spec |
 | Python matcher and scorer | **Implemented, tested** | Decoy corpus: 0 false positives |
-| TypeScript resolver | Implemented, newer | Calls, request keys and raw HTTP; less field-validated than Python |
-| Byte-splice codemods | **Implemented, tested** | `rename_keyword_argument`, `rename_dict_key`, `replace_string_literal`, `insert_required_keyword_argument` |
+| JavaScript and TypeScript resolver | **Implemented, tested** | `.js`, `.jsx`, `.mjs`, `.ts`, `.tsx`. Binds `new Stripe()`, `this.stripe`, `getStripe()`, and camelCase keys onto the Python surface map |
+| Byte-splice codemods | **Implemented, tested** | Python keywords and JS/TS object keys. A camelCase key is rewritten in camelCase. The patched file is reparsed in its own language |
 | Trust-ladder gating | **Implemented, exhaustively tested** | Every threshold and missing precondition |
 | Durable ingestion (poller, worker, queue, PostgreSQL) | **Implemented, integration-tested in CI** | Leases, idempotency, quarantine |
 | GitHub repository source adapters | **Implemented** | Archive download, only indexable files extracted |
 | Review desk (local web UI) | **Implemented** | Label true/false/unsure to measure precision |
 | FastAPI app (`/v1/scans`, `/v1/dashboard/impact`, health) | **Implemented** | Auth0 RS256 JWT validation, tenant-scoped |
 | GitHub issue / draft-PR publisher | Implemented | Idempotent, strict input validation; token-based |
-| OpenAI-compatible model client | Stubbed, fake-first | Bounded and schema-validated; not yet wired into the CLI pipeline |
+| OpenAI-compatible model client | **Wired in `paypal-showcase`** | `gpt-4o-mini` when `OPENAI_API_KEY` is set. Every citation must quote the diff. No key uses the offline grounded client. `diff-spec` and `scan` stay deterministic |
 | Local sandbox runner | Development boundary only | Not a production security boundary |
 | `scan_repository` job consumer | **Not yet built** | The API enqueues the job; no worker consumes it yet |
 | Alert delivery, dashboard UI, billing | Planned | Contracts defined in `docs/productionContracts.md` |
@@ -1030,14 +1030,18 @@ These are deliberate and tracked, not oversights.
   helper's return value, a dict round-trip or a comprehension are missed.
 - **No `scan_repository` consumer yet.** `POST /v1/scans` validates and enqueues; nothing
   processes the job.
-- **The LLM understanding layer is not wired into the CLI pipeline.** The client and the
-  grounding validator exist and are tested against a scripted fake.
+- **The model narrates PayPal showcase deltas only.** `diff-spec` and `scan` do not call it.
 - **Stripe `/v2/` operations** derive correctly but have no spec to diff against.
 - **Dependency prefilter** reads `requirements*.txt`, `pyproject.toml`, `Pipfile` and
   `package.json`. Lockfile parsing (`poetry.lock`, `package-lock.json`, `yarn.lock`,
   `pnpm-lock.yaml`) is designed but not implemented.
-- **Languages:** Python is the primary target; TypeScript is newer.
-- **No LICENSE file has been added yet.**
+- **Languages:** Python and Node server code (JavaScript and TypeScript). Browser Stripe.js
+  is not matched. The surface map is still the Python SDK, with camelCase as a spelling
+  translation.
+- **Public sample scan, 2026-11-26.** Four Stripe sample repositories parsed. One finding.
+  That is not the precision audit. The next step is review-desk labels on a merchant
+  checkout before any testing email is sent.
+- **License:** MIT, in `LICENSE`.
 
 ---
 
@@ -1047,6 +1051,8 @@ These are deliberate and tracked, not oversights.
 - [x] Durable ingestion: poller, queue, snapshots, quarantine
 - [x] PayPal as a first-class provider
 - [x] Review desk and measured precision labels
+- [x] JavaScript and TypeScript server scan, camelCase keys, language-aware splice
+- [ ] Tester pass: one outside person scans a public JS/TS merchant repo and labels findings. Stop if precision is under about 0.8. Email after that, not before
 - [ ] `scan_repository` worker: clone, scan, persist findings, publish
 - [ ] Wire the constrained LLM understanding stage into the pipeline
 - [ ] Audit ~20 real repositories; stop and fix if precision < ~0.8

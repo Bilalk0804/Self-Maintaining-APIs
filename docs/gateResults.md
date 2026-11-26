@@ -239,5 +239,9 @@ only real repositories can give:
   Production must derive per pinned version; the scorer currently compensates for the gap.
 - Response-field resolution is intra-procedural and assignment-only. A field reached through
   a helper's return value is missed — a known recall gap, preferred over silent false positives.
-- TypeScript parsers are wired up but the TS resolver is not written; Python only so far.
+- At the time of the spike, TypeScript parsers were wired and the resolver was not written.
+  As of 2026-11-26 the resolver binds Node server calls, including `getStripe()` and
+  camelCase object keys, and the codemod reparses the patched file as TypeScript. Browser
+  Stripe.js is still out of scope. The precision number on real repositories is still the
+  open measurement.
 - `/v2/` operations derive correctly but have no spec to diff against.

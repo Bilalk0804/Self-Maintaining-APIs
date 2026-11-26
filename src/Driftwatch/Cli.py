@@ -404,7 +404,7 @@ def fix(
     for rel, edits in sorted(edits_by_file.items()):
         original = (repo / rel).read_bytes()
         patched = apply_edits(original, edits)
-        verify_patch(patched, len(edits))
+        verify_patch(patched, len(edits), codemods_mod.language_for_path(rel))
         file_diff = unified_diff(original, patched, rel)
         added, removed = diff_stats(file_diff)
         total_added += added

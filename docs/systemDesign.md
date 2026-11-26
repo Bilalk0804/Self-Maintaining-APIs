@@ -3,8 +3,36 @@
 > Working name. "Dependabot for API changes": detect upstream API drift, find the code it
 > breaks, and ship a verified patch.
 
-Status: design for review. No code written yet. Source facts in Appendix A were verified
-live on 2026-10-10; everything else is design intent.
+Status: the spike, the review desk, and the PayPal sandbox path are implemented. This
+document remains the design. The implementation note below is the state of the code on
+2026-11-26. Source facts in Appendix A were verified live on 2026-10-10.
+
+## Implementation note (2026-11-26)
+
+Python and the PayPal Orders v2 path are in place: spec diff, surface map, scan, byte-splice
+patch, local review desk, and a sandbox checkout of the $49 workspace plan. The model
+classifies PayPal deltas in `paypal-showcase` and must quote the spec. With no
+`OPENAI_API_KEY`, an offline grounded client fills the same record.
+
+JavaScript and TypeScript server code is on the same scan. `.js`, `.jsx`, `.mjs`, `.ts`, and
+`.tsx` files are parsed with tree-sitter. Node spellings bind to the Python-derived surface
+map: `paymentIntents.create` is `payment_intents.create`, and an object key
+`paymentMethodTypes` is the surface `payment_method_types`. The patch writes the spelling
+the file already uses, so that key becomes `allowedPaymentMethodTypes`, and the patched
+file is reparsed as TypeScript. `new Stripe()`, `this.stripe`, and `getStripe()` all count
+as a client.
+
+A month of Stripe spec changes (63 deltas) was run on four public repositories:
+`stripe-samples/accept-a-payment` (124 files, 1 finding), `checkout-one-time-payments` (17
+files, 0), `subscription-use-cases` (64 files, 0), and
+`vercel/nextjs-subscription-payments` (40 files, 0). The checkout and PaymentIntent calls
+in those trees do bind. This month's diff does not touch the parameters they pass.
+`stripe.elements({ paymentMethodTypes })` in browser Stripe.js is outside this pass.
+
+**Next phase, before any outreach email.** One person outside this repo runs `scan` on a
+public JavaScript or TypeScript merchant checkout and labels every finding true, false, or
+unsure on the review desk. If precision on the true/false labels falls under about 0.8, the
+matcher is fixed before the email list is used. Browser Stripe.js stays out of that pass.
 
 Deferred production integrations and their fillable interfaces are tracked in
 [productionContracts.md](./productionContracts.md). The initial deployment target is fake
@@ -393,6 +421,10 @@ comprehension are missed. We prefer a known recall gap over silent false positiv
 
 TypeScript mirrors this with `(import_statement)`, `(member_expression)`,
 `(call_expression)`, and `(pair key: (property_identifier))` for object-literal params.
+A camelCase key is stored on the snake_case surface, and the original token is kept so the
+patch does not rewrite `paymentMethodTypes` into `payment_method_types`. In-house objects
+that merely share a method name stay unbound. Browser Stripe.js (`Stripe(publishableKey)`
+then `stripe.elements`) is not this resolver.
 
 Additional matcher kinds that pure AST resolution misses but matter a lot in practice:
 
@@ -442,6 +474,10 @@ class Edit:
     replacement: bytes
     rationale: str
 ```
+
+The splice parses the file it is editing: Python for `.py`, TypeScript for `.ts`, `.js`,
+and `.mjs`, TSX for `.tsx` and `.jsx`. A renamed parameter keeps the source spelling, so a
+Node object key is rewritten in camelCase and a Python keyword stays snake_case.
 
 Edits are applied in reverse byte order. **Byte splicing is a deliberate trust decision:** a
 pretty-printed AST round-trip reformats the whole file, burying a 2-line semantic change in a
@@ -640,7 +676,7 @@ behavioral changes that changelogs omit, and (c) the earned-trust ladder. Not th
 | Surface Map drift | Derived entries cross-validate curated ones; disagreement alerts |
 | Provider ships this themselves | Breadth + silent-change niche + speed |
 | Daily-scan PR spam | Content-addressed idempotency (§8.2) |
-| Low merge rate on real repos | Measure from week one on public repos before charging anyone |
+| Low merge rate on real repos | Four public Stripe samples were parsed on 2026-11-26. The next measurement is a labeled review-desk pass, and outreach waits on that precision. |
 
 The honest biggest risk is not technical. It is that teams tolerate this pain and won't pay
 to remove it. The free public-repo scan is the cheapest possible test of that, and it should

@@ -120,7 +120,12 @@ def _param_usages(
     call: Usage,
     params: frozenset[str],
 ) -> list[Usage]:
-    """Return one usage per object key that is a known parameter of the call."""
+    """Return one usage per object key that is a known parameter of the call.
+
+    A camelCase key such as ``paymentMethodTypes`` is bound to the snake_case
+    surface ``payment_method_types``. The original spelling stays in ``evidence``
+    so a later patch rewrites the token the file actually contains.
+    """
     found: list[Usage] = []
     for argument in arguments.named_children:
         if argument.type != "object":
@@ -131,20 +136,21 @@ def _param_usages(
             key = pair.child_by_field_name("key")
             if key is None:
                 continue
-            name = tsutil.text(key, src).strip("\"'")
-            if name not in params:
+            source_name = tsutil.text(key, src).strip("\"'`")
+            canonical = source_name if source_name in params else _snake(source_name)
+            if canonical not in params:
                 continue
             found.append(
                 replace(
                     call,
-                    surface_ref=f"{call.surface_ref}/param:{name}",
+                    surface_ref=f"{call.surface_ref}/param:{canonical}",
                     match_kind="param_dict_key",
                     start_byte=pair.start_byte,
                     end_byte=pair.end_byte,
                     start_line=pair.start_point[0] + 1,
                     end_line=pair.end_point[0] + 1,
                     snippet=tsutil.text(pair, src)[:200],
-                    evidence=(name,),
+                    evidence=(source_name,),
                 )
             )
     return found

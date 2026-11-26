@@ -1,6 +1,10 @@
 # Driftwatch — Build Plan
 
-Two horizons: a de-risking spike to run immediately, and the 6–8 week MVP.
+Historical plan for the spike and the MVP. The spike gates passed. Current behavior and the
+next phase (a labeled tester pass on a public JavaScript or TypeScript merchant repo,
+before outreach) are in [systemDesign.md](./systemDesign.md) and the readme.
+
+Two horizons: a de-risking spike, and the 6–8 week MVP.
 
 ---
 

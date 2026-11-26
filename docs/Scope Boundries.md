@@ -9,6 +9,13 @@ Provider-specific ingestion, validation, parsing, and indexing stay inside the
 existing Python application. Any future implementation must use the existing Python
 domain contracts, PostgreSQL persistence, queue services, and fake GCP/gcloud boundaries.
 
+Merchant source under scan is Python plus JavaScript and TypeScript. The surface map is
+still derived from the Python SDK. Node spellings are a translation of those symbols, not
+a second map built from `stripe-node`. Browser Stripe.js (`stripe.elements`) is not matched.
+A 2026-11-26 scan of four public Stripe sample repositories parsed their server calls and
+produced one finding against that month of spec changes. That scan is not a precision
+audit. Outreach waits on review-desk labels from a person who did not write the matcher.
+
 ## Provider source adapters
 
 The OpenAI and Razorpay adapters currently poll and watermark provider sources. They do not

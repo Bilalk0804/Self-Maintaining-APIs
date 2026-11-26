@@ -19,6 +19,29 @@ from Driftwatch.Surfaces import SurfaceRef
 
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SAFE_VALUE_TOKEN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_JS_IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+
+
+def language_for_path(path: str) -> tsutil.Lang:
+    """Return the tree-sitter language that should parse ``path``."""
+    if path.endswith((".tsx", ".jsx")):
+        return "tsx"
+    if path.endswith((".ts", ".js", ".mjs", ".cjs")):
+        return "typescript"
+    return "python"
+
+
+def _camel(name: str) -> str:
+    """Convert one snake_case identifier to camelCase."""
+    head, *rest = name.split("_")
+    return head + "".join(part[:1].upper() + part[1:] for part in rest if part)
+
+
+def _written_name(old_name: str, new_name: str, source_name: str) -> str:
+    """Spell ``new_name`` the way the source already spells ``old_name``."""
+    if source_name == old_name or "_" in source_name:
+        return new_name
+    return _camel(new_name)
 
 
 def _is_valid_python_identifier(name: str) -> bool:
@@ -89,7 +112,13 @@ class RenameKeywordArgument:
         ):
             return []
 
-        node = _node_at(src, finding.usage.start_byte, finding.usage.end_byte, "keyword_argument")
+        node = _node_at(
+            src,
+            finding.usage.start_byte,
+            finding.usage.end_byte,
+            "keyword_argument",
+            language_for_path(finding.usage.file_path),
+        )
         if node is None:
             return []
         name_node = node.child_by_field_name("name")
@@ -119,25 +148,44 @@ class RenameDictKey:
         new_name = SurfaceRef.parse(finding.renamed_to).subident
         if not old_name or not new_name:
             return []
+        source_name = finding.usage.evidence[0] if finding.usage.evidence else old_name
+        written = _written_name(old_name, new_name, source_name)
 
-        node = _node_at(src, finding.usage.start_byte, finding.usage.end_byte, "pair")
+        node = _node_at(
+            src,
+            finding.usage.start_byte,
+            finding.usage.end_byte,
+            "pair",
+            language_for_path(finding.usage.file_path),
+        )
         if node is None:
             return []
         key_node = node.child_by_field_name("key")
-        if key_node is None or tsutil.string_value(key_node, src) != old_name:
+        if key_node is None:
             return []
-        quote = tsutil.text(key_node, src)[:1]
-        if quote not in ("'", '"'):
+        shown = tsutil.string_value(key_node, src)
+        if shown is None:
+            shown = tsutil.text(key_node, src)
+        if shown not in {old_name, source_name}:
             return []
-        safe_literal = _escape_string_content(new_name, quote)
-        if safe_literal is None:
-            return []
+        if key_node.type in {"property_identifier", "identifier"}:
+            if _JS_IDENTIFIER_RE.fullmatch(written) is None:
+                return []
+            replacement = written.encode("utf-8")
+        else:
+            quote = tsutil.text(key_node, src)[:1]
+            if quote not in ("'", '"'):
+                return []
+            safe_literal = _escape_string_content(written, quote)
+            if safe_literal is None:
+                return []
+            replacement = safe_literal.encode("utf-8")
         return [
             Edit(
                 start_byte=key_node.start_byte,
                 end_byte=key_node.end_byte,
-                replacement=safe_literal.encode("utf-8"),
-                rationale=f"rename dict key {old_name} -> {new_name}",
+                replacement=replacement,
+                rationale=f"rename dict key {shown} -> {written}",
             )
         ]
 
@@ -156,7 +204,13 @@ class ReplaceStringLiteral:
         """Plan a single edit replacing the literal, preserving its quote style."""
         if finding.usage.match_kind != "string_literal":
             return []
-        node = _node_at(src, finding.usage.start_byte, finding.usage.end_byte, "string")
+        node = _node_at(
+            src,
+            finding.usage.start_byte,
+            finding.usage.end_byte,
+            "string",
+            language_for_path(finding.usage.file_path),
+        )
         if node is None:
             return []
         current = tsutil.string_value(node, src)
@@ -198,7 +252,13 @@ class InsertRequiredKeywordArgument:
         addition = self._parameters.get(finding.surface_ref)
         if not addition or not _is_safe_keyword_addition(addition):
             return []
-        node = _node_at(src, finding.usage.start_byte, finding.usage.end_byte, "call")
+        node = _node_at(
+            src,
+            finding.usage.start_byte,
+            finding.usage.end_byte,
+            "call",
+            language_for_path(finding.usage.file_path),
+        )
         if node is None:
             return []
         args = node.child_by_field_name("arguments")
@@ -249,13 +309,19 @@ def plan_edits(finding: Finding, src: bytes, registry: list[Codemod]) -> tuple[s
     return "", []
 
 
-def _node_at(src: bytes, start: int, end: int, node_type: str):
+def _node_at(
+    src: bytes,
+    start: int,
+    end: int,
+    node_type: str,
+    lang: tsutil.Lang = "python",
+):
     """Return the node of ``node_type`` covering a byte range, searching outwards.
 
     The scorer records the range of the matched node, but a codemod sometimes needs its
     parent (the ``pair`` around a dict key, say), so walk up until the type matches.
     """
-    tree = tsutil.parse(src, "python")
+    tree = tsutil.parse(src, lang)
     node = tree.root_node.descendant_for_byte_range(start, max(start, end - 1))
     while node is not None and node.type != node_type:
         node = node.parent

@@ -82,6 +82,11 @@ class ConfidenceScorer(Protocol):
 Python files use the Python tree-sitter resolver. TypeScript, TSX, JavaScript, JSX, and MJS
 files use the TypeScript resolver, which resolves mapped member-expression calls and known
 request-object keys without treating similarly named in-house objects as provider usage.
+CamelCase keys bind to the snake_case surface (`paymentMethodTypes` to
+`payment_method_types`). The original spelling is part of the usage evidence.
+
+Codemod planning parses with the language of the finding's file. A rename writes the new
+name in that same spelling, then the patched bytes are reparsed before a diff is emitted.
 
 For PayPal, dependency prefiltering recognises `paypal-server-sdk` and the
 `paypalserversdk` import namespace. Raw HTTP matching also recognises PayPal API hosts and
