@@ -152,7 +152,7 @@ def test_review_command_reports_a_database_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(_database_url: str) -> tuple[object, object]:
-        raise ValueError("could not connect to the Driftwatch database")
+        raise ValueError("could not connect to the Radius database")
 
     monkeypatch.setattr("Driftwatch.Http.ReviewApp._connect_watch", fail)
     result = CliRunner().invoke(

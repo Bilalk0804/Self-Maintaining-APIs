@@ -1,4 +1,4 @@
--- Driftwatch data model (Postgres 15+)
+-- Radius data model (Postgres 15+)
 -- Design reference: docs/systemDesign.md
 --
 -- Conventions:

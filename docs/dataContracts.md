@@ -1,6 +1,6 @@
-# Driftwatch — Data Contracts
+# Radius — Data Contracts
 
-This document defines the data that moves through Driftwatch. It is intentionally separate
+This document defines the data that moves through Radius. It is intentionally separate
 from [pipelineContracts.md](./pipelineContracts.md), which defines who produces and
 consumes each value.
 

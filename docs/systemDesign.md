@@ -1,4 +1,4 @@
-# Driftwatch — System Design
+# Radius — System Design
 
 > Working name. "Dependabot for API changes": detect upstream API drift, find the code it
 > breaks, and ship a verified patch.
@@ -103,7 +103,7 @@ repo. But `razorpay/razorpay-python` is actively maintained.
 
 So the watcher cannot be "an OpenAPI differ". It has to be a **pluggable source adapter**
 layer where several adapter kinds produce the *same* normalized output, and SDK-source
-diffing is a first-class signal, not a fallback hack. This is what lets Driftwatch cover the
+diffing is a first-class signal, not a fallback hack. This is what lets Radius cover the
 long tail of APIs that never ship a spec — which is most of them.
 
 ---

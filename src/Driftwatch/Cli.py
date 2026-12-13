@@ -61,7 +61,7 @@ def paypal_checkout(
         help="PayPal sandbox REST app secret.",
     ),
 ) -> None:
-    """Sell the Driftwatch workspace plan in the PayPal sandbox."""
+    """Sell the Radius workspace plan in the PayPal sandbox."""
     if not client_id or not client_secret:
         raise typer.BadParameter("set PAYPAL_SANDBOX_CLIENT_ID and PAYPAL_SANDBOX_CLIENT_SECRET")
     checkout_client = PayPalCheckout(PayPalCheckoutConfig(client_id, client_secret))

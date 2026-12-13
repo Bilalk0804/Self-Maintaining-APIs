@@ -19,6 +19,8 @@ from Driftwatch.Controllers.ScanController import ScanController, ScanRequest
 from Driftwatch.Http.RateLimit import RateLimiter, install_rate_limit
 from Driftwatch.Services.PayPalCheckout import CapturedPayment, CheckoutOrder, PayPalCheckoutError
 
+_NO_TRUSTED_PROXIES: frozenset[str] = frozenset()
+
 
 class ScanBody(BaseModel):
     """Public scan request; account and filesystem fields are intentionally absent."""
@@ -40,7 +42,7 @@ class ScanAccepted(BaseModel):
 
 
 class CheckoutResponse(BaseModel):
-    """Sandbox order for the fixed Driftwatch workspace plan."""
+    """Sandbox order for the fixed Radius workspace plan."""
 
     order_id: str
     approve_url: str
@@ -95,6 +97,7 @@ def create_app(
     enable_api_docs: bool = True,
     checkout: CheckoutService | None = None,
     rate_limiter: RateLimiter | None = None,
+    trusted_proxies: frozenset[str] = _NO_TRUSTED_PROXIES,
 ) -> FastAPI:
     """Build a dependency-injected application suitable for fake GCP/gcloud tests.
 
@@ -111,7 +114,7 @@ def create_app(
                 shutdown()
 
     app = FastAPI(
-        title="Driftwatch API",
+        title="Radius API",
         version="v1",
         lifespan=lifespan,
         docs_url="/docs" if enable_api_docs else None,
@@ -251,6 +254,7 @@ def create_app(
     install_rate_limit(
         app,
         rate_limiter if rate_limiter is not None else RateLimiter(limit=60, window_seconds=60),
+        trusted_proxies=trusted_proxies,
     )
     return app
 

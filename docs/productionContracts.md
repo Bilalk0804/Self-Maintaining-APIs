@@ -1,4 +1,4 @@
-# Driftwatch — Production Wiring Contracts
+# Radius — Production Wiring Contracts
 
 This document is the fillable contract for capabilities that are intentionally deferred
 until the product research phase is complete. It defines what each implementation must
@@ -162,8 +162,11 @@ authentication. API docs are disabled by default and can be enabled explicitly w
 `DRIFTWATCH_ENABLE_API_DOCS=true`. Each caller is limited to `DRIFTWATCH_RATE_LIMIT`
 requests per `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS` (defaults 60 and 60). A request past
 that budget returns `429` with `Retry-After`. `/healthz` and `/readyz` are exempt. The
-counter is in-process; a shared Redis bucket is still future work when the API runs as
-more than one process. Public change-feed routes and webhook handling remain open.
+counter is in-process and holds only the current window, capped at 4096 callers. A shared
+Redis bucket is still future work when the API runs as more than one process.
+`X-Forwarded-For` is honored only from peers listed in `DRIFTWATCH_TRUSTED_PROXIES`, and
+only the rightmost address is the client. Public change-feed routes and webhook handling
+remain open.
 
 ### Boundary
 

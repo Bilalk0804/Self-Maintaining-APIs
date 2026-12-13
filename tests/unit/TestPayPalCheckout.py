@@ -128,7 +128,7 @@ def test_billing_route_returns_the_sandbox_approval_link() -> None:
             return CheckoutOrder(
                 "5O190127TN364715T",
                 "https://www.sandbox.paypal.com/checkoutnow?token=5O190127TN364715T",
-                "Driftwatch workspace",
+                "Radius workspace",
                 "49.00",
                 "USD",
             )

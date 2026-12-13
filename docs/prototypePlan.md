@@ -1,4 +1,4 @@
-# Driftwatch — Build Plan
+# Radius — Build Plan
 
 Historical plan for the spike and the MVP. The spike gates passed. Current behavior and the
 next phase (a labeled tester pass on a public JavaScript or TypeScript merchant repo,

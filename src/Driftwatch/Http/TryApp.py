@@ -50,7 +50,7 @@ def create_try_app(
     Returns:
         An application that accepts one GitHub URL and returns scan findings.
     """
-    app = FastAPI(title="Driftwatch try", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Radius try", docs_url=None, redoc_url=None, openapi_url=None)
     if token_validator is None and auth0 is not None:
         token_validator = auth0.validator()
 

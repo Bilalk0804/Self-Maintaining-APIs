@@ -1,6 +1,6 @@
 <div align="center">
 
-# Driftwatch
+# Radius
 
 **Dependabot for API changes.** Detect upstream API drift, find the code it breaks, and ship a verified patch.
 
@@ -30,7 +30,7 @@
   showing severity, confidence, the matched code location and the label buttons.
   Save as docs/assets/hero-review-desk.png, then uncomment:
 
-  <p align="center"><img src="docs/assets/hero-review-desk.png" alt="Driftwatch review desk" width="900"></p>
+  <p align="center"><img src="docs/assets/hero-review-desk.png" alt="Radius review desk" width="900"></p>
 -->
 
 ---
@@ -38,7 +38,7 @@
 ## Table of contents
 
 - [The problem](#the-problem)
-- [What Driftwatch does](#what-driftwatch-does)
+- [What Radius does](#what-radius-does)
 - [See it work](#see-it-work)
 - [How it works](#how-it-works)
 - [Architecture](#architecture)
@@ -64,7 +64,7 @@
 
 ## The problem
 
-Dependabot answers *"is there a newer version of this library?"* Driftwatch answers the
+Dependabot answers *"is there a newer version of this library?"* Radius answers the
 question that actually causes incidents:
 
 > *"Upstream changed their API. Does **my** code care, and what exactly do I change?"*
@@ -80,7 +80,7 @@ API changes hurt in three different ways, and each needs different machinery:
 The silent class is the most valuable and the least served. A diff of the machine-readable
 spec finds changes that the changelog frequently never mentions.
 
-## What Driftwatch does
+## What Radius does
 
 1. **Watches** provider sources (OpenAPI documents and SDK source on GitHub) on a schedule,
    and stores every raw payload durably in PostgreSQL.
@@ -216,7 +216,7 @@ flowchart TB
         S3["Changelogs<br/>narrative evidence only"]
     end
 
-    subgraph PROC["Driftwatch processes"]
+    subgraph PROC["Radius processes"]
         direction TB
         POL["driftwatch-poller<br/>lease-based scheduler"]
         WRK["driftwatch-worker<br/>index_source_snapshot jobs"]
@@ -796,7 +796,7 @@ uv run uvicorn Driftwatch.Http.Server:app --host 127.0.0.1 --port 8000
 
 Missing security configuration fails startup. There is no fake-auth fallback.
 
-Auth0 setup for Driftwatch:
+Auth0 setup for Radius:
 
 1. Create an Auth0 API with audience `DRIFTWATCH_AUTH0_AUDIENCE` (RS256).
 2. Create a Single Page Application; set Allowed Callback / Logout URLs to
@@ -866,8 +866,11 @@ Security properties of the HTTP layer:
   whether a tenant or repository exists.
 - Each caller gets `DRIFTWATCH_RATE_LIMIT` requests per `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS`
   (default 60 per 60 seconds). The 61st request returns `429` with `Retry-After`. `/healthz`
-  and `/readyz` do not count. Callers are identified by a hash of the bearer token, or by the
-  direct client address when there is no token. `X-Forwarded-For` is not trusted.
+  and `/readyz` do not count. Callers are identified by a hash of the bearer token, or by
+  client address when there is no token. Caller counters are dropped when the window rolls,
+  and the process keeps at most 4096 callers in one window. `X-Forwarded-For` is used only
+  when the immediate peer is listed in `DRIFTWATCH_TRUSTED_PROXIES`; the client address is
+  the rightmost entry. With that variable unset, the header is ignored.
 
 ---
 
@@ -888,6 +891,7 @@ settings fail closed.
 | `DRIFTWATCH_ENABLE_API_DOCS` | API | no | `false` | `true` or `false`; exposes Swagger UI and the OpenAPI document |
 | `DRIFTWATCH_RATE_LIMIT` | API | no | `60` | Requests allowed per caller in one window |
 | `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS` | API | no | `60` | Length of the rate-limit window, in seconds |
+| `DRIFTWATCH_TRUSTED_PROXIES` | API | no | empty | Comma-separated proxy IPs allowed to supply the client address via `X-Forwarded-For` |
 | `DRIFTWATCH_WORKER_ID` | worker | no | `indexer-<host>-<pid>` | Identity recorded on job leases |
 | `DRIFTWATCH_WORKER_IDLE_DELAY` | worker | no | `1.0` s | Sleep when the queue is empty |
 | `DRIFTWATCH_WORKER_ERROR_DELAY` | worker | no | `5.0` s | Back-off after an unexpected error |
@@ -957,7 +961,7 @@ docs/                       Design, contracts, data model, spike results
 
 ## Security model
 
-Driftwatch reads attacker-influenceable content (scraped pages, public repositories) and
+Radius reads attacker-influenceable content (scraped pages, public repositories) and
 proposes code. The containment story is that the components that read hostile input cannot act.
 
 ```mermaid
@@ -1118,6 +1122,6 @@ These are deliberate and tracked, not oversights.
 
 <div align="center">
 
-Built by [Bilal](https://github.com/Bilalk0804) · Driftwatch is a working name.
+Built by [Bilal](https://github.com/Bilalk0804) · Radius
 
 </div>

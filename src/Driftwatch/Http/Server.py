@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from dotenv import load_dotenv
 
 from Driftwatch.Controllers.Auth import load_auth0_settings
 from Driftwatch.Controllers.ScanController import (
@@ -14,10 +15,13 @@ from Driftwatch.Controllers.ScanController import (
     ScanController,
 )
 from Driftwatch.Http.Application import create_app
-from Driftwatch.Http.RateLimit import RateLimiter
+from Driftwatch.Http.RateLimit import RateLimiter, trusted_proxy_set
+from Driftwatch.Http.WebLogin import mount_auth0_web_login
 from Driftwatch.Services.Growth import DashboardService
 from Driftwatch.Services.JobQueue import JobQueue
 from Driftwatch.Services.PayPalCheckout import PayPalCheckout, PayPalCheckoutConfig
+
+load_dotenv()
 
 
 def build_runtime_app() -> Any:
@@ -37,7 +41,7 @@ def build_runtime_app() -> Any:
             return False
         return True
 
-    return create_app(
+    app = create_app(
         ScanController(queue, dashboard, repositories),
         auth0.validator(),
         readiness_check=readiness_check,
@@ -48,7 +52,10 @@ def build_runtime_app() -> Any:
             limit=_env_int("DRIFTWATCH_RATE_LIMIT", default=60),
             window_seconds=_env_int("DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS", default=60),
         ),
+        trusted_proxies=_trusted_proxies(),
     )
+    mount_auth0_web_login(app)
+    return app
 
 
 def _paypal_checkout() -> PayPalCheckout | None:
@@ -81,6 +88,13 @@ def _env_int(name: str, *, default: int) -> int:
     if parsed < 1:
         raise RuntimeError(f"{name} must be a positive integer")
     return parsed
+
+
+def _trusted_proxies() -> frozenset[str]:
+    try:
+        return trusted_proxy_set(os.getenv("DRIFTWATCH_TRUSTED_PROXIES"))
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def _env_bool(name: str, *, default: bool) -> bool:

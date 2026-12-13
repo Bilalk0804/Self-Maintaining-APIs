@@ -1,4 +1,4 @@
-# Driftwatch — Pipeline Contracts
+# Radius — Pipeline Contracts
 
 This document defines the interfaces and trust boundaries between pipeline stages. The
 payloads exchanged at those boundaries are documented in
@@ -116,7 +116,7 @@ idempotent on `(repo_id, change_id, artifact_kind)`.
 
 The GitHub publisher uses a stable hidden marker to find existing issues or pull requests
 before creating anything. Issues are created directly; pull requests create a short-lived
-Driftwatch branch, update the patched file through the Contents API, and open a draft PR.
+`driftwatch/` branch, update the patched file through the Contents API, and open a draft PR.
 
 Dashboard queries use `v_upcoming_impact`; RSS rendering escapes feed content; alerts use
 the database deduplication key and record delivery failures; calibration only changes

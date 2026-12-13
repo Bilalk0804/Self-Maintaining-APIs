@@ -1,4 +1,4 @@
-# Driftwatch — Scope Boundaries
+# Radius — Scope Boundaries
 
 This document records limitations that are intentional and must not be interpreted as
 completed production behavior.

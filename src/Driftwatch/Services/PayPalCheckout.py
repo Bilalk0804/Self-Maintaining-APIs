@@ -1,4 +1,4 @@
-"""PayPal sandbox checkout for a single Driftwatch workspace plan.
+"""PayPal sandbox checkout for a single Radius workspace plan.
 
 The host is fixed to ``api-m.sandbox.paypal.com``. A caller cannot point this
 client at the live PayPal API, and the buyer cannot choose the price.
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import httpx2
 
 SANDBOX_ORIGIN = "https://api-m.sandbox.paypal.com"
-PLAN_NAME = "Driftwatch workspace"
+PLAN_NAME = "Radius workspace"
 PLAN_AMOUNT = "49.00"
 PLAN_CURRENCY = "USD"
 _ORDER_ID = re.compile(r"^[A-Z0-9]{10,20}$")
@@ -111,7 +111,7 @@ class PayPalCheckout:
                     }
                 ],
                 "application_context": {
-                    "brand_name": "Driftwatch",
+                    "brand_name": "Radius",
                     "user_action": "PAY_NOW",
                     "shipping_preference": "NO_SHIPPING",
                     "return_url": self._config.return_url,

@@ -1,4 +1,4 @@
-# Driftwatch — API & LLM Contracts
+# Radius — API & LLM Contracts
 
 > This is the compatibility index for the original combined contract document. Data payloads
 > now live in [dataContracts.md](./dataContracts.md), and stage interfaces/data-flow

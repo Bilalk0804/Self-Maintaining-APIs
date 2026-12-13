@@ -18,6 +18,8 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "rich>=13.9",
     "uvicorn[standard]>=0.34",
+    "auth0-fastapi>=1.0.0b12",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.scripts]

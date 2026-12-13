@@ -10,3 +10,8 @@ deltas.json
 findings.json
 surface_map.json
 patch.diff
+
+# Auth0 credentials
+.auth0-mcp-state.json
+
+.auth0-mcp-writes.log

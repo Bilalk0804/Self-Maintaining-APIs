@@ -52,7 +52,7 @@ def create_review_app(
     Returns:
         An application with the page, its assets, and the board API.
     """
-    app = FastAPI(title="Driftwatch review", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Radius review", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -150,6 +150,6 @@ def _connect_watch(database_url: str) -> tuple[object, AutonomousWatch]:
     try:
         connection = psycopg.connect(database_url)
     except psycopg.Error as exc:
-        raise ValueError("could not connect to the Driftwatch database") from exc
+        raise ValueError("could not connect to the Radius database") from exc
     worker_id = f"review-watch-{socket.gethostname()}"
     return connection, build_autonomous_watch(connection, worker_id=worker_id)

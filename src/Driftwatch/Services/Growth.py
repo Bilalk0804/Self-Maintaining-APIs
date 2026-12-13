@@ -73,7 +73,7 @@ def render_rss(title: str, feed_url: str, items: list[FeedItem]) -> bytes:
     channel = SubElement(root, "channel")
     SubElement(channel, "title").text = title
     SubElement(channel, "link").text = feed_url
-    SubElement(channel, "description").text = "Driftwatch API change feed"
+    SubElement(channel, "description").text = "Radius API change feed"
     for item in items:
         entry = SubElement(channel, "item")
         SubElement(entry, "guid", {"isPermaLink": "false"}).text = item.change_id
