@@ -114,7 +114,10 @@ def test_sandbox_error_name_is_reported_without_the_body() -> None:
 def test_billing_route_is_unavailable_until_sandbox_credentials_exist() -> None:
     client = _api(None)
 
-    response = client.post("/v1/billing/checkout")
+    response = client.post(
+        "/v1/billing/checkout",
+        headers={"Authorization": "Bearer valid"},
+    )
 
     assert response.status_code == 503
 
@@ -134,9 +137,10 @@ def test_billing_route_returns_the_sandbox_approval_link() -> None:
             return CapturedPayment(order_id, "CAP12345678901234", "COMPLETED", "49.00", "USD")
 
     client = _api(Checkout())
+    headers = {"Authorization": "Bearer valid"}
 
-    created = client.post("/v1/billing/checkout")
-    captured = client.post("/v1/billing/orders/5O190127TN364715T/capture")
+    created = client.post("/v1/billing/checkout", headers=headers)
+    captured = client.post("/v1/billing/orders/5O190127TN364715T/capture", headers=headers)
 
     assert created.status_code == 200
     assert created.json()["approve_url"].startswith("https://www.sandbox.paypal.com/")

@@ -785,6 +785,9 @@ uv run driftwatch paypal-demo --force-refresh    # clear watermarks, fetch fresh
 ```bash
 export DRIFTWATCH_AUTH0_ISSUER="https://YOUR_TENANT.auth0.com/"
 export DRIFTWATCH_AUTH0_AUDIENCE="https://api.driftwatch.example"
+export DRIFTWATCH_AUTH0_CLIENT_ID="YOUR_SPA_CLIENT_ID"   # try page Auth0 login
+# Optional Auth0 Action claim; default is https://driftwatch.dev/account_id
+# export DRIFTWATCH_AUTH0_ACCOUNT_CLAIM="https://driftwatch.dev/account_id"
 export DRIFTWATCH_WORKSPACE_ROOT="/var/lib/driftwatch/workspaces"
 export DRIFTWATCH_ENABLE_API_DOCS=true           # off by default; enables /docs and /api-explorer
 
@@ -792,6 +795,16 @@ uv run uvicorn Driftwatch.Http.Server:app --host 127.0.0.1 --port 8000
 ```
 
 Missing security configuration fails startup. There is no fake-auth fallback.
+
+Auth0 setup for Driftwatch:
+
+1. Create an Auth0 API with audience `DRIFTWATCH_AUTH0_AUDIENCE` (RS256).
+2. Create a Single Page Application; set Allowed Callback / Logout URLs to
+   `http://127.0.0.1:8766/` for the try page (and your real origin later).
+3. Add an Auth0 Action on Login that sets `https://driftwatch.dev/account_id` on
+   the access token (or set `DRIFTWATCH_AUTH0_ACCOUNT_CLAIM` to your claim name).
+4. With issuer, audience, and client id set, `uv run driftwatch try-repo` shows
+   Log in and refuses scans until Auth0 returns a bearer token.
 
 <!--
   SCREENSHOT SLOT 5 — interactive API explorer (Swagger UI at /docs).
@@ -828,7 +841,10 @@ Standalone entry points: `driftwatch-poller` and `driftwatch-worker` (configured
 | Method and path | Auth | Description |
 | --- | --- | --- |
 | `POST /v1/scans` | Bearer JWT | Validate and enqueue a repository scan. Returns `202` with `job_id`, `status`, `idempotency_key`. |
+| `GET /v1/me` | Bearer JWT | Verified Auth0 subject, account id, and scopes. |
 | `GET /v1/dashboard/impact` | Bearer JWT | Account-scoped upcoming impact: change, severity, deadline, repos affected, best confidence. |
+| `POST /v1/billing/checkout` | Bearer JWT | Create the PayPal sandbox workspace order. |
+| `POST /v1/billing/orders/{id}/capture` | Bearer JWT | Capture an approved sandbox order. |
 | `GET /healthz` | none | Process liveness. No dependency details. |
 | `GET /readyz` | none | Readiness; runs a bounded `SELECT 1`. `503` when the database is unreachable. |
 | `GET /docs`, `/redoc`, `/openapi.json`, `/api-explorer` | none | Only when `DRIFTWATCH_ENABLE_API_DOCS=true`. |
@@ -848,6 +864,10 @@ Security properties of the HTTP layer:
 - Unknown request fields are rejected (`extra="forbid"`).
 - `401` for authentication failures and `403` for authorization failures, without disclosing
   whether a tenant or repository exists.
+- Each caller gets `DRIFTWATCH_RATE_LIMIT` requests per `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS`
+  (default 60 per 60 seconds). The 61st request returns `429` with `Retry-After`. `/healthz`
+  and `/readyz` do not count. Callers are identified by a hash of the bearer token, or by the
+  direct client address when there is no token. `X-Forwarded-For` is not trusted.
 
 ---
 
@@ -860,10 +880,14 @@ settings fail closed.
 | --- | --- | --- | --- | --- |
 | `DRIFTWATCH_DATABASE_URL` | poller, worker, API, `review`, `paypal-demo` | yes (except pure CLI pipeline) | | PostgreSQL connection string |
 | `DRIFTWATCH_TEST_DATABASE_URL` | integration tests, `paypal-demo` fallback | for integration tests | | Throw-away test database |
-| `DRIFTWATCH_AUTH0_ISSUER` | API | yes | | Exact expected JWT issuer |
-| `DRIFTWATCH_AUTH0_AUDIENCE` | API | yes | | Exact expected JWT audience |
+| `DRIFTWATCH_AUTH0_ISSUER` | API, try page | yes (API) | | Exact expected JWT issuer (`https://TENANT.auth0.com/`) |
+| `DRIFTWATCH_AUTH0_AUDIENCE` | API, try page | yes (API) | | Exact expected JWT audience |
+| `DRIFTWATCH_AUTH0_CLIENT_ID` | try page | for Auth0 login | | Auth0 SPA client id; enables try-page login |
+| `DRIFTWATCH_AUTH0_ACCOUNT_CLAIM` | API, try page | no | `https://driftwatch.dev/account_id` | Namespaced claim that carries the tenant account id |
 | `DRIFTWATCH_WORKSPACE_ROOT` | API | yes | | Trusted root that repository workspaces resolve under |
 | `DRIFTWATCH_ENABLE_API_DOCS` | API | no | `false` | `true` or `false`; exposes Swagger UI and the OpenAPI document |
+| `DRIFTWATCH_RATE_LIMIT` | API | no | `60` | Requests allowed per caller in one window |
+| `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS` | API | no | `60` | Length of the rate-limit window, in seconds |
 | `DRIFTWATCH_WORKER_ID` | worker | no | `indexer-<host>-<pid>` | Identity recorded on job leases |
 | `DRIFTWATCH_WORKER_IDLE_DELAY` | worker | no | `1.0` s | Sleep when the queue is empty |
 | `DRIFTWATCH_WORKER_ERROR_DELAY` | worker | no | `5.0` s | Back-off after an unexpected error |
@@ -895,7 +919,7 @@ src/Driftwatch/
 │                           AutonomousWatch · ReviewDesk · GithubPublisher · ModelClient
 │                           PayPalDemo · Growth (impact queries, RSS, alerts, calibration)
 ├── Controllers/            Auth (Auth0 JWT) · ScanController
-├── Http/                   Application · Server · ReviewApp · review/ (static review-desk UI)
+├── Http/                   Application · Server · RateLimit · ReviewApp · review/ (static review-desk UI)
 └── Views/                  Console (Rich presentation)
 
 migrations/                 001–004 SQL migrations for the queue, catalog, snapshots and indexes

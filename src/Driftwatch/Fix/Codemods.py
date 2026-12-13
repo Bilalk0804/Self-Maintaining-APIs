@@ -26,7 +26,7 @@ def language_for_path(path: str) -> tsutil.Lang:
     """Return the tree-sitter language that should parse ``path``."""
     if path.endswith((".tsx", ".jsx")):
         return "tsx"
-    if path.endswith((".ts", ".js", ".mjs", ".cjs")):
+    if path.endswith((".ts", ".mts", ".cts", ".js", ".mjs", ".cjs")):
         return "typescript"
     return "python"
 
@@ -151,16 +151,12 @@ class RenameDictKey:
         source_name = finding.usage.evidence[0] if finding.usage.evidence else old_name
         written = _written_name(old_name, new_name, source_name)
 
-        node = _node_at(
+        key_node = _key_token(
             src,
             finding.usage.start_byte,
             finding.usage.end_byte,
-            "pair",
             language_for_path(finding.usage.file_path),
         )
-        if node is None:
-            return []
-        key_node = node.child_by_field_name("key")
         if key_node is None:
             return []
         shown = tsutil.string_value(key_node, src)
@@ -168,7 +164,7 @@ class RenameDictKey:
             shown = tsutil.text(key_node, src)
         if shown not in {old_name, source_name}:
             return []
-        if key_node.type in {"property_identifier", "identifier"}:
+        if key_node.type in {"property_identifier", "identifier", "shorthand_property_identifier"}:
             if _JS_IDENTIFIER_RE.fullmatch(written) is None:
                 return []
             replacement = written.encode("utf-8")
@@ -307,6 +303,25 @@ def plan_edits(finding: Finding, src: bytes, registry: list[Codemod]) -> tuple[s
         if edits:
             return codemod.name, edits
     return "", []
+
+
+def _key_token(src: bytes, start: int, end: int, lang: tsutil.Lang):
+    """Return the token a dict-key rename should replace.
+
+    A computed key replaces the string inside the brackets. A shorthand property
+    is the identifier itself. An ordinary pair replaces its key.
+    """
+    pair = _node_at(src, start, end, "pair", lang)
+    if pair is not None:
+        key = pair.child_by_field_name("key")
+        if key is not None and key.type == "computed_property_name":
+            return next((child for child in key.named_children if child.type == "string"), None)
+        return key
+    tree = tsutil.parse(src, lang)
+    direct = tree.root_node.descendant_for_byte_range(start, max(start, end - 1))
+    while direct is not None and direct.type != "shorthand_property_identifier":
+        direct = direct.parent
+    return direct
 
 
 def _node_at(

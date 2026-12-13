@@ -8,12 +8,13 @@ from typing import Any
 
 import psycopg
 
-from Driftwatch.Controllers.Auth import Auth0TokenValidator
+from Driftwatch.Controllers.Auth import load_auth0_settings
 from Driftwatch.Controllers.ScanController import (
     PostgresRepositoryAuthorizer,
     ScanController,
 )
 from Driftwatch.Http.Application import create_app
+from Driftwatch.Http.RateLimit import RateLimiter
 from Driftwatch.Services.Growth import DashboardService
 from Driftwatch.Services.JobQueue import JobQueue
 from Driftwatch.Services.PayPalCheckout import PayPalCheckout, PayPalCheckoutConfig
@@ -22,8 +23,7 @@ from Driftwatch.Services.PayPalCheckout import PayPalCheckout, PayPalCheckoutCon
 def build_runtime_app() -> Any:
     """Construct the application from required runtime configuration."""
     database_url = _required_env("DRIFTWATCH_DATABASE_URL")
-    issuer = _required_env("DRIFTWATCH_AUTH0_ISSUER")
-    audience = _required_env("DRIFTWATCH_AUTH0_AUDIENCE")
+    auth0 = load_auth0_settings()
     workspace_root = Path(_required_env("DRIFTWATCH_WORKSPACE_ROOT")).resolve()
     connection = psycopg.connect(database_url)
     queue = JobQueue(connection)
@@ -39,11 +39,15 @@ def build_runtime_app() -> Any:
 
     return create_app(
         ScanController(queue, dashboard, repositories),
-        Auth0TokenValidator(issuer, audience),
+        auth0.validator(),
         readiness_check=readiness_check,
         shutdown=connection.close,
         enable_api_docs=_env_bool("DRIFTWATCH_ENABLE_API_DOCS", default=False),
         checkout=_paypal_checkout(),
+        rate_limiter=RateLimiter(
+            limit=_env_int("DRIFTWATCH_RATE_LIMIT", default=60),
+            window_seconds=_env_int("DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS", default=60),
+        ),
     )
 
 
@@ -64,6 +68,19 @@ def _required_env(name: str) -> str:
     if not value or not value.strip():
         raise RuntimeError(f"{name} must be configured before starting the API")
     return value
+
+
+def _env_int(name: str, *, default: int) -> int:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    try:
+        parsed = int(value.strip())
+    except ValueError as error:
+        raise RuntimeError(f"{name} must be a positive integer") from error
+    if parsed < 1:
+        raise RuntimeError(f"{name} must be a positive integer")
+    return parsed
 
 
 def _env_bool(name: str, *, default: bool) -> bool:

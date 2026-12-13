@@ -159,8 +159,11 @@ The runnable Uvicorn entry point is
 `DRIFTWATCH_DATABASE_URL`, `DRIFTWATCH_AUTH0_ISSUER`, `DRIFTWATCH_AUTH0_AUDIENCE`, and
 `DRIFTWATCH_WORKSPACE_ROOT`; missing configuration fails startup rather than enabling fake
 authentication. API docs are disabled by default and can be enabled explicitly with
-`DRIFTWATCH_ENABLE_API_DOCS=true`. Deployment configuration, rate limits, public change-feed
-routes, and webhook handling remain open.
+`DRIFTWATCH_ENABLE_API_DOCS=true`. Each caller is limited to `DRIFTWATCH_RATE_LIMIT`
+requests per `DRIFTWATCH_RATE_LIMIT_WINDOW_SECONDS` (defaults 60 and 60). A request past
+that budget returns `429` with `Retry-After`. `/healthz` and `/readyz` are exempt. The
+counter is in-process; a shared Redis bucket is still future work when the API runs as
+more than one process. Public change-feed routes and webhook handling remain open.
 
 ### Boundary
 
@@ -189,8 +192,8 @@ documentation is not appropriate for a deployment.
 | `GET /readyz` | dependency readiness with bounded checks |
 | `POST /v1/webhooks/github` | raw-body signature verification before parsing |
 
-The final request and response schemas, CORS policy, trusted hosts, body limits, and rate
-limits remain research decisions.
+The final request and response schemas, CORS policy, trusted hosts, and body limits remain
+research decisions. Rate limits use the in-process fixed window described above.
 
 ## 4. Authentication and authorization
 

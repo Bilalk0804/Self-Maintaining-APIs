@@ -14,7 +14,7 @@ from Driftwatch.Match.TypescriptResolver import resolve_file as resolve_typescri
 from Driftwatch.Surfaces import SurfaceRef
 from Driftwatch.Watch.Differ import Delta
 
-_SCRIPT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".ts", ".tsx"})
+_SCRIPT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"})
 
 
 @dataclass(slots=True)
@@ -67,6 +67,7 @@ def scan_repo(repo_root: Path, deltas: list[Delta], smap: SurfaceMap) -> ScanRes
     literal_probes = _literal_probes(deltas)
     probes.extend(literal_probes)
     probes.extend(sdk_call_probes(smap))
+    probes = expand_probes(probes)
 
     candidate_files = candidates.find_candidates(repo_root, probes)
     result.files_considered = len(candidate_files)
@@ -127,6 +128,23 @@ def sdk_call_probes(smap: SurfaceMap) -> list[str]:
         if camel != tail:
             probes.add(camel)
     return sorted(probe for probe in probes if len(probe) >= 3)
+
+
+def expand_probes(probes: list[str]) -> list[str]:
+    """Add the spellings a Node file uses for the same probe.
+
+    ``checkout.sessions.create`` is not a substring of ``checkout?.sessions?.create``,
+    and ``payment_method_types`` is not a substring of ``paymentMethodTypes``. The
+    candidate search is text-only, so both spellings have to be present or the file
+    is never opened.
+    """
+    extra = set(probes)
+    for probe in probes:
+        if "." in probe and "?." not in probe and "/" not in probe:
+            extra.add(probe.replace(".", "?."))
+        if "_" in probe and probe.replace("_", "").isalnum():
+            extra.add(_camel(probe))
+    return sorted(probe for probe in extra if len(probe) >= 3)
 
 
 def _camel(name: str) -> str:

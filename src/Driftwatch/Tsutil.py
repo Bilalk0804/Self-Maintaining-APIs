@@ -118,13 +118,30 @@ def attribute_path(node: Node, src: bytes) -> str | None:
 
 
 def member_path(node: Node, src: bytes) -> str | None:
-    """Flatten a TypeScript member-expression chain into a dotted string."""
+    """Flatten a TypeScript member-expression chain into a dotted string.
+
+    Optional calls (``stripe?.checkout``) and string subscripts
+    (``checkout["sessions"]``) use the same dotted spelling as dot access.
+    A subscript that is not a string literal ends the chain.
+    """
     parts: list[str] = []
     cur: Node | None = node
     while cur is not None:
+        if cur.type == "parenthesized_expression" and cur.named_children:
+            cur = cur.named_children[0]
+            continue
         if cur.type == "identifier":
             parts.append(text(cur, src))
             break
+        if cur.type == "subscript_expression":
+            index = cur.child_by_field_name("index")
+            obj = cur.child_by_field_name("object")
+            value = string_value(index, src) if index is not None else None
+            if obj is None or not value or not value.isidentifier():
+                return None
+            parts.append(value)
+            cur = obj
+            continue
         if cur.type != "member_expression":
             return None
         prop = cur.child_by_field_name("property")

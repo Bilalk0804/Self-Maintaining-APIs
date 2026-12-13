@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Driftwatch try a repo</title>
+    <link rel="stylesheet" href="https://fonts.bunny.net/css?family=newsreader:500,600|figtree:400,500,600|ibm-plex-mono:400">
+    <link rel="stylesheet" href="/assets/styles.css">
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand-row">
+        <p class="mark">Driftwatch</p>
+        <div id="auth-bar" class="auth-bar" hidden>
+          <p id="auth-user" class="auth-user"></p>
+          <button id="login-button" type="button">Log in</button>
+          <button id="logout-button" type="button" hidden>Log out</button>
+        </div>
+      </div>
+      <h1>Try a repository</h1>
+      <p class="lede">Paste a public GitHub URL. Driftwatch reads the source, compares it with a month of Stripe spec changes, and lists the calls that care. The repository is not executed.</p>
+    </header>
+    <form id="scan-form" class="scan-form">
+      <label for="repo-url">GitHub URL</label>
+      <div class="row">
+        <input id="repo-url" name="url" type="url" inputmode="url" required placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">
+        <button id="scan-button" type="submit">Scan</button>
+      </div>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="results" class="results" aria-live="polite"></section>
+    <script type="module" src="/assets/main.js"></script>
+  </body>
+</html>

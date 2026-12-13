@@ -80,6 +80,7 @@ def _resolve_calls(
         arguments = node.child_by_field_name("arguments")
         if function is None or arguments is None:
             continue
+        function = _unwrap(function)
         path = tsutil.member_path(function, src)
         chosen = (
             _match_call(path, clients, smap.sdk_package, exact, tails) if path is not None else []
@@ -131,12 +132,9 @@ def _param_usages(
         if argument.type != "object":
             continue
         for pair in argument.named_children:
-            if pair.type not in ("pair", "property_signature"):
+            source_name = _key_spelling(pair, src)
+            if source_name is None:
                 continue
-            key = pair.child_by_field_name("key")
-            if key is None:
-                continue
-            source_name = tsutil.text(key, src).strip("\"'`")
             canonical = source_name if source_name in params else _snake(source_name)
             if canonical not in params:
                 continue
@@ -154,6 +152,28 @@ def _param_usages(
                 )
             )
     return found
+
+
+def _key_spelling(node: Node, src: bytes) -> str | None:
+    """Return the identifier a request-object key spells, when it is static.
+
+    Shorthand properties and computed string keys count. A computed key that is a
+    variable does not, because the name is not in the file.
+    """
+    if node.type == "shorthand_property_identifier":
+        return tsutil.text(node, src)
+    if node.type not in ("pair", "property_signature"):
+        return None
+    key = node.child_by_field_name("key")
+    if key is None:
+        return None
+    if key.type == "computed_property_name":
+        inner = next((child for child in key.named_children if child.type == "string"), None)
+        if inner is None:
+            return None
+        return tsutil.string_value(inner, src)
+    spelling = tsutil.text(key, src).strip("\"'`")
+    return spelling or None
 
 
 def _match_call(

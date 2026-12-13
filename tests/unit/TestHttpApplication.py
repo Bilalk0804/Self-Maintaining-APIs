@@ -4,7 +4,10 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from Driftwatch.Controllers.Auth import AuthenticatedPrincipal
+from Driftwatch.Controllers.Auth import (
+    AuthenticatedPrincipal,
+    AuthenticationError,
+)
 from Driftwatch.Controllers.ScanController import ScanResponse
 from Driftwatch.Http.Application import create_app
 from Driftwatch.Services.Growth import ImpactSummary
@@ -15,7 +18,7 @@ PRINCIPAL = AuthenticatedPrincipal("auth0|user-1", "account-1", frozenset())
 class TokenValidator:
     def validate(self, token: str) -> AuthenticatedPrincipal:
         if token != "valid":
-            raise ValueError("invalid")
+            raise AuthenticationError("invalid")
         return PRINCIPAL
 
 
@@ -114,6 +117,28 @@ def test_dashboard_uses_verified_principal() -> None:
 
     assert response.status_code == 200
     assert response.json()[0]["provider"] == "stripe"
+
+
+def test_me_returns_the_verified_auth0_principal() -> None:
+    client = TestClient(create_app(Controller(), TokenValidator()))
+
+    response = client.get("/v1/me", headers={"Authorization": "Bearer valid"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "subject": "auth0|user-1",
+        "account_id": "account-1",
+        "scopes": [],
+    }
+
+
+def test_billing_requires_bearer_authentication() -> None:
+    client = TestClient(create_app(Controller(), TokenValidator(), checkout=object()))
+
+    response = client.post("/v1/billing/checkout")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
 def test_unready_dependency_returns_service_unavailable() -> None:

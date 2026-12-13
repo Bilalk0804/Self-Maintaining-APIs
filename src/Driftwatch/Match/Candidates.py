@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-_SOURCE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs"}
+_SOURCE_SUFFIXES = {".py", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 _SKIP_DIRS = {
     ".git",
     "node_modules",

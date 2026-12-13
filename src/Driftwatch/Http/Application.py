@@ -16,6 +16,7 @@ from Driftwatch.Controllers.Auth import (
     AuthenticationError,
 )
 from Driftwatch.Controllers.ScanController import ScanController, ScanRequest
+from Driftwatch.Http.RateLimit import RateLimiter, install_rate_limit
 from Driftwatch.Services.PayPalCheckout import CapturedPayment, CheckoutOrder, PayPalCheckoutError
 
 
@@ -93,8 +94,13 @@ def create_app(
     shutdown: Callable[[], None] | None = None,
     enable_api_docs: bool = True,
     checkout: CheckoutService | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
-    """Build a dependency-injected application suitable for fake GCP/gcloud tests."""
+    """Build a dependency-injected application suitable for fake GCP/gcloud tests.
+
+    Callers are limited to 60 requests per minute unless ``rate_limiter`` replaces
+    that default. ``/healthz`` and ``/readyz`` do not consume the budget.
+    """
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -172,9 +178,23 @@ def create_app(
             idempotency_key=response.idempotency_key,
         )
 
+    @app.get("/v1/me")
+    async def me(
+        principal: AuthenticatedPrincipal = Depends(authenticated_principal),  # noqa: B008
+    ) -> dict[str, object]:
+        """Return the verified Auth0 principal for the current access token."""
+        return {
+            "subject": principal.subject,
+            "account_id": principal.account_id,
+            "scopes": sorted(principal.scopes),
+        }
+
     @app.post("/v1/billing/checkout", response_model=CheckoutResponse)
-    async def create_checkout() -> CheckoutResponse:
+    async def create_checkout(
+        principal: AuthenticatedPrincipal = Depends(authenticated_principal),  # noqa: B008
+    ) -> CheckoutResponse:
         """Create a PayPal sandbox order for the monthly workspace plan."""
+        del principal
         if checkout is None:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -196,8 +216,12 @@ def create_app(
         )
 
     @app.post("/v1/billing/orders/{order_id}/capture", response_model=CaptureResponse)
-    async def capture_checkout(order_id: str) -> CaptureResponse:
+    async def capture_checkout(
+        order_id: str,
+        principal: AuthenticatedPrincipal = Depends(authenticated_principal),  # noqa: B008
+    ) -> CaptureResponse:
         """Capture an approved PayPal sandbox order."""
+        del principal
         if checkout is None:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -224,6 +248,10 @@ def create_app(
     ) -> list[ImpactResponse]:
         return [ImpactResponse.model_validate(item) for item in controller.dashboard(principal)]
 
+    install_rate_limit(
+        app,
+        rate_limiter if rate_limiter is not None else RateLimiter(limit=60, window_seconds=60),
+    )
     return app
 
 

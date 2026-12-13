@@ -15,8 +15,10 @@ from rich.table import Table
 from Driftwatch.Fix import Codemods as codemods_mod
 from Driftwatch.Fix.Splice import apply_edits, diff_stats, unified_diff, verify_patch
 from Driftwatch.Http.ReviewApp import serve_review
+from Driftwatch.Http.TryApp import serve_try
 from Driftwatch.Mapping.Model import SurfaceMap
 from Driftwatch.Match.Scorer import decide
+from Driftwatch.Services.EdgeProbe import run_edge_probe
 from Driftwatch.Services.PayPalCheckout import (
     PayPalCheckout,
     PayPalCheckoutConfig,
@@ -118,6 +120,41 @@ def paypal_showcase(
         console.print(f"[red]{error}[/]")
         raise typer.Exit(1) from None
     _render_paypal_showcase(report)
+
+
+@app.command("edge-probe")
+def edge_probe(
+    rounds: int = typer.Option(
+        0,
+        "--rounds",
+        min=0,
+        max=5,
+        help="Extra rounds of NVIDIA-proposed snippets. Requires NVIDIA_API_KEY.",
+    ),
+) -> None:
+    """Run the JavaScript and TypeScript edge corpus, then optional model rounds."""
+    report = run_edge_probe(rounds=rounds)
+    table = Table(title="Edge probe")
+    table.add_column("origin")
+    table.add_column("case")
+    table.add_column("expect")
+    table.add_column("renames", justify="right")
+    table.add_column("result")
+    for item in report.results:
+        table.add_row(
+            item.origin,
+            item.name,
+            "hit" if item.expect_rename else "miss",
+            str(item.rename_count),
+            "pass" if item.passed else "FAIL",
+        )
+    console.print(table)
+    if report.model_error:
+        console.print(f"[yellow]{report.model_error}[/]")
+    failed = len(report.failed)
+    console.print(f"{len(report.results) - failed} passed, {failed} failed")
+    if failed:
+        raise typer.Exit(1)
 
 
 def _render_paypal_showcase(report: PayPalShowcaseReport) -> None:
@@ -329,6 +366,19 @@ def scan(
     ]
     out.write_text(json.dumps(payload, indent=1), encoding="utf-8")
     console.print(f"written to [bold]{out}[/] ({len(payload)} findings)")
+
+
+@app.command("try-repo")
+def try_repo(
+    host: str = typer.Option("127.0.0.1", help="Loopback address to bind."),
+    port: int = typer.Option(8766, min=1, max=65535),
+    cache_dir: Path = typer.Option(Path(".cache"), help="Stripe surface map and spec revisions."),
+) -> None:
+    """Open a page that scans one pasted GitHub URL for Stripe drift."""
+    try:
+        serve_try(cache_dir=cache_dir, host=host, port=port)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
 
 
 @app.command("review")
