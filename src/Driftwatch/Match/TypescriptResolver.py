@@ -5,6 +5,9 @@ variable, while the derived surface map records the Python client's snake_case a
 (``payment_intents``). A call counts only when its receiver is the provider SDK, so a
 local object that happens to have a ``create`` method is not a finding. A class field
 (``this.stripe``) and a function (``getStripe()``) count when they hold that client.
+A function whose every return is that same SDK call is one hop: arguments passed to the
+function, and a field read on its result, belong to that call. A second wrapper or two
+disagreeing returns stop the hop.
 """
 
 from __future__ import annotations
@@ -39,6 +42,10 @@ class _Clients:
         #: Class-body start byte to field names. Node objects are not stable across walks.
         self.members: dict[int, set[str]] = {}
         self.factories: set[str] = set()
+        #: Function name -> the one SDK call every return path makes.
+        self.helpers: dict[str, SurfaceMapEntry] = {}
+        #: Variable -> operation surface, when assigned from a one-hop helper.
+        self.results: dict[str, str] = {}
 
 
 def resolve_file(src: bytes, file_path: str, smap: SurfaceMap) -> list[Usage]:
@@ -58,7 +65,12 @@ def resolve_file(src: bytes, file_path: str, smap: SurfaceMap) -> list[Usage]:
         return []
     root = tree.root_node
     clients = _clients(root, src, smap.sdk_package)
+    exact, tails = _symbol_indexes(smap)
+    _bind_result_helpers(root, src, smap, clients, exact, tails)
     usages = _resolve_calls(root, src, file_path, smap, clients)
+    usages.extend(_resolve_helper_params(root, src, file_path, smap, clients))
+    _bind_result_names(root, src, clients)
+    usages.extend(_resolve_result_fields(root, src, file_path, smap, clients))
     usages.extend(_resolve_raw_http(root, src, file_path, smap))
     return _number_occurrences(usages)
 
@@ -636,6 +648,248 @@ def _scope(node: Node, src: bytes) -> str:
         return "<module>"
     name = function.child_by_field_name("name")
     return tsutil.text(name, src) if name is not None else "<anonymous>"
+
+
+def _bind_result_helpers(
+    root: Node,
+    src: bytes,
+    smap: SurfaceMap,
+    clients: _Clients,
+    exact: dict[str, list[SurfaceMapEntry]],
+    tails: dict[str, list[SurfaceMapEntry]],
+) -> None:
+    """Record a function when every return is the same direct SDK call."""
+    for name, function in _helper_functions(root, src):
+        entry = _single_returned_call(function, src, smap, clients, exact, tails)
+        if entry is not None and name not in clients.factories:
+            clients.helpers[name] = entry
+
+
+def _helper_functions(root: Node, src: bytes) -> list[tuple[str, Node]]:
+    """Return named functions and arrow functions assigned to a const."""
+    found: list[tuple[str, Node]] = []
+    for node in _walk(root):
+        if node.type == "function_declaration":
+            name = node.child_by_field_name("name")
+            if name is not None and name.type == "identifier":
+                found.append((_node_text(name), node))
+        if node.type != "variable_declarator":
+            continue
+        name = node.child_by_field_name("name")
+        value = node.child_by_field_name("value")
+        if name is None or value is None or name.type != "identifier":
+            continue
+        value = _unwrap(value)
+        if value.type == "arrow_function":
+            found.append((_node_text(name), value))
+    return found
+
+
+def _single_returned_call(
+    function: Node,
+    src: bytes,
+    smap: SurfaceMap,
+    clients: _Clients,
+    exact: dict[str, list[SurfaceMapEntry]],
+    tails: dict[str, list[SurfaceMapEntry]],
+) -> SurfaceMapEntry | None:
+    """Return the SDK call a function returns, when every return agrees."""
+    calls = _returned_calls(function)
+    if not calls:
+        return None
+    entries: list[SurfaceMapEntry] = []
+    for call in calls:
+        if call.type != "call_expression":
+            return None
+        callee = call.child_by_field_name("function")
+        if callee is None:
+            return None
+        entry = _entry_for_callee(_unwrap(callee), src, smap, clients, exact, tails)
+        if entry is None:
+            return None
+        entries.append(entry)
+    if len({entry.surface_ref for entry in entries}) != 1:
+        return None
+    return entries[0]
+
+
+def _returned_calls(function: Node) -> list[Node]:
+    """Return expressions of one function, skipping a function nested inside it."""
+    body = function.child_by_field_name("body")
+    if body is None:
+        return []
+    body = _unwrap(body)
+    if body.type != "statement_block":
+        return [body]
+    found: list[Node] = []
+    stack = list(body.named_children)
+    nested = {
+        "function_declaration",
+        "function_expression",
+        "arrow_function",
+        "method_definition",
+    }
+    while stack:
+        current = stack.pop()
+        if current.type in nested:
+            continue
+        if current.type == "return_statement" and current.named_children:
+            found.append(_unwrap(current.named_children[0]))
+            continue
+        stack.extend(current.named_children)
+    return found
+
+
+def _entry_for_callee(
+    function: Node,
+    src: bytes,
+    smap: SurfaceMap,
+    clients: _Clients,
+    exact: dict[str, list[SurfaceMapEntry]],
+    tails: dict[str, list[SurfaceMapEntry]],
+) -> SurfaceMapEntry | None:
+    """Return the one surface a callee invokes, when the receiver is the SDK."""
+    path = tsutil.member_path(function, src)
+    chosen = _match_call(path, clients, smap.sdk_package, exact, tails) if path is not None else []
+    if not chosen:
+        tail = _sdk_tail(function, src, clients)
+        if tail is not None:
+            chosen = _one_surface(list(tails.get(".".join(_snake(part) for part in tail), ())))
+    if len(chosen) != 1:
+        return None
+    return chosen[0]
+
+
+def _resolve_helper_params(
+    root: Node,
+    src: bytes,
+    file_path: str,
+    smap: SurfaceMap,
+    clients: _Clients,
+) -> list[Usage]:
+    """Bind object keys passed to a helper onto the SDK call that helper returns."""
+    out: list[Usage] = []
+    for node in _walk(root):
+        if node.type != "call_expression":
+            continue
+        function = node.child_by_field_name("function")
+        arguments = node.child_by_field_name("arguments")
+        if function is None or arguments is None:
+            continue
+        function = _unwrap(function)
+        if function.type != "identifier":
+            continue
+        entry = clients.helpers.get(_node_text(function))
+        if entry is None:
+            continue
+        params = smap.params_for(entry.surface_ref)
+        for argument in arguments.named_children:
+            if argument.type != "object":
+                continue
+            for pair in argument.named_children:
+                source_name = _key_spelling(pair, src)
+                if source_name is None:
+                    continue
+                canonical = source_name if source_name in params else _snake(source_name)
+                if canonical not in params:
+                    continue
+                out.append(
+                    Usage(
+                        surface_ref=f"{entry.surface_ref}/param:{canonical}",
+                        match_kind="param_dict_key",
+                        file_path=file_path,
+                        start_line=pair.start_point[0] + 1,
+                        end_line=pair.end_point[0] + 1,
+                        start_byte=pair.start_byte,
+                        end_byte=pair.end_byte,
+                        symbol_ref=entry.symbol_ref,
+                        snippet=tsutil.text(pair, src)[:200],
+                        resolution_confidence=0.85,
+                        scope=_scope(node, src),
+                        evidence=("via:helper", source_name),
+                    )
+                )
+    return out
+
+
+def _bind_result_names(root: Node, src: bytes, clients: _Clients) -> None:
+    """Bind ``const charge = pay()`` when ``pay`` returns one SDK call."""
+    for node in _walk(root):
+        if node.type != "variable_declarator":
+            continue
+        name = node.child_by_field_name("name")
+        value = node.child_by_field_name("value")
+        if name is None or value is None or name.type != "identifier":
+            continue
+        value = _unwrap(value)
+        if value.type != "call_expression":
+            continue
+        callee = value.child_by_field_name("function")
+        if callee is None or _unwrap(callee).type != "identifier":
+            continue
+        entry = clients.helpers.get(_node_text(_unwrap(callee)))
+        if entry is not None:
+            clients.results[_node_text(name)] = entry.surface_ref
+
+
+def _resolve_result_fields(
+    root: Node,
+    src: bytes,
+    file_path: str,
+    smap: SurfaceMap,
+    clients: _Clients,
+) -> list[Usage]:
+    """Resolve ``charge.source`` when ``charge`` was returned by one helper."""
+    out: list[Usage] = []
+    for node in _walk(root):
+        member = _result_member(node, src, clients)
+        if member is None:
+            continue
+        variable, field = member
+        surface = clients.results.get(variable)
+        if surface is None:
+            continue
+        object_name = smap.returns_for(surface)
+        if object_name is None or not field:
+            continue
+        out.append(
+            Usage(
+                surface_ref=f"api:{smap.provider}/obj:{object_name}/field:{field}",
+                match_kind="response_attribute",
+                file_path=file_path,
+                start_line=node.start_point[0] + 1,
+                end_line=node.end_point[0] + 1,
+                start_byte=node.start_byte,
+                end_byte=node.end_byte,
+                symbol_ref=None,
+                snippet=tsutil.text(node, src)[:200],
+                resolution_confidence=0.85,
+                scope=_scope(node, src),
+                evidence=("via:helper", f"var:{variable}"),
+            )
+        )
+    return out
+
+
+def _result_member(node: Node, src: bytes, clients: _Clients) -> tuple[str, str] | None:
+    """Return ``(variable, field)`` for a static field read on a helper result."""
+    if node.type == "member_expression":
+        obj = node.child_by_field_name("object")
+        prop = node.child_by_field_name("property")
+        if obj is None or prop is None or _unwrap(obj).type != "identifier":
+            return None
+        if prop.type not in ("property_identifier", "identifier"):
+            return None
+        return _node_text(_unwrap(obj)), _node_text(prop)
+    if node.type != "subscript_expression":
+        return None
+    obj = node.child_by_field_name("object")
+    index = node.child_by_field_name("index")
+    if obj is None or index is None or _unwrap(obj).type != "identifier":
+        return None
+    if index.type != "string":
+        return None
+    return _node_text(_unwrap(obj)), tsutil.text(index, src).strip("\"'`")
 
 
 def _number_occurrences(usages: list[Usage]) -> list[Usage]:

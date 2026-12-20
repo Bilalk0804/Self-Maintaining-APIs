@@ -1,0 +1,41 @@
+# Only Caddy is published on the host. It trusts Cloudflare's ranges
+# (written to /tmp/cloudflare.caddy at start) and forwards the visitor
+# address in X-Forwarded-For. The API trusts Caddy's container address only.
+{
+	servers {
+		import /tmp/cloudflare.caddy
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+{$PUBLIC_DOMAIN} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+www.{$PUBLIC_DOMAIN} {
+	redir https://{$PUBLIC_DOMAIN}{uri} permanent
+}
+
+api.{$PUBLIC_DOMAIN} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}

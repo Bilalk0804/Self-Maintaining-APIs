@@ -1,0 +1,188 @@
+# Radius behind Cloudflare. Only ports 80 and 443 leave this machine.
+# Postgres, the API, the workers, and the site are on the private network.
+# Caddy is 172.28.14.2. The API trusts that address and no other proxy.
+name: radius
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:16
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: driftwatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: driftwatch
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U driftwatch -d driftwatch"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      internal:
+        ipv4_address: 172.28.14.12
+
+  migrate:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: driftwatch
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGDATABASE: driftwatch
+    volumes:
+      - ../migrations:/migrations:ro
+      - ./migrate.sh:/migrate.sh:ro
+    entrypoint: ["bash", "/migrate.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      internal:
+        ipv4_address: 172.28.14.13
+
+  api:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      DRIFTWATCH_DATABASE_URL: host=postgres port=5432 dbname=driftwatch user=driftwatch password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      DRIFTWATCH_AUTH0_ISSUER: ${DRIFTWATCH_AUTH0_ISSUER:?DRIFTWATCH_AUTH0_ISSUER is required}
+      DRIFTWATCH_AUTH0_AUDIENCE: ${DRIFTWATCH_AUTH0_AUDIENCE:?DRIFTWATCH_AUTH0_AUDIENCE is required}
+      DRIFTWATCH_WORKSPACE_ROOT: /var/lib/driftwatch/workspaces
+      DRIFTWATCH_TRUSTED_PROXIES: 172.28.14.2
+      DRIFTWATCH_ENABLE_API_DOCS: "false"
+      PAYPAL_SANDBOX_CLIENT_ID: ${PAYPAL_SANDBOX_CLIENT_ID:-}
+      PAYPAL_SANDBOX_CLIENT_SECRET: ${PAYPAL_SANDBOX_CLIENT_SECRET:-}
+    volumes:
+      - workspaces:/var/lib/driftwatch/workspaces
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
+    networks:
+      internal:
+        ipv4_address: 172.28.14.10
+
+  worker:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    command: ["driftwatch-worker"]
+    environment:
+      DRIFTWATCH_DATABASE_URL: host=postgres port=5432 dbname=driftwatch user=driftwatch password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      internal:
+        ipv4_address: 172.28.14.14
+
+  poller:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    command: ["driftwatch-poller"]
+    environment:
+      DRIFTWATCH_DATABASE_URL: host=postgres port=5432 dbname=driftwatch user=driftwatch password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      internal:
+        ipv4_address: 172.28.14.15
+
+  web:
+    <<: *service
+    build:
+      context: ../frontend
+      dockerfile: ../deploy/Dockerfile.web
+    environment:
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN:?AUTH0_DOMAIN is required}
+      AUTH0_CLIENT_ID: ${AUTH0_CLIENT_ID:?AUTH0_CLIENT_ID is required}
+      AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET:?AUTH0_CLIENT_SECRET is required}
+      AUTH0_SECRET: ${AUTH0_SECRET:?AUTH0_SECRET is required}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:?AUTH0_AUDIENCE is required}
+      APP_BASE_URL: https://${PUBLIC_DOMAIN:?PUBLIC_DOMAIN is required}
+      DRIFTWATCH_API_BASE_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      internal:
+        ipv4_address: 172.28.14.11
+
+  caddy:
+    <<: *service
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?PUBLIC_DOMAIN is required}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    networks:
+      internal:
+        ipv4_address: 172.28.14.2
+
+networks:
+  internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.14.0/24
+
+volumes:
+  pgdata:
+  workspaces:
+  caddy-data:
+  caddy-config:

@@ -15,9 +15,10 @@ Resolution proceeds in four passes over each candidate file:
 4. **Response reads** use assignment tracking: a variable assigned from a matched call is
    bound to that operation's response object, so ``charge.source`` resolves to a field.
 
-Pass 4 is intra-procedural, assignment-only, and does not merge branches. A response field
-reached through a helper's return value is missed. That is a deliberate recall gap: a silent
-false positive costs far more trust than a known blind spot.
+Pass 4 is intra-procedural and assignment-only. One extra hop follows a helper in the same
+file when every return is the same client or the same SDK call. A second helper, two
+disagreeing returns, or a dict built around the value stops the hop: a silent false positive
+costs far more trust than a known blind spot.
 """
 
 from __future__ import annotations
@@ -120,6 +121,10 @@ class _Scope:
     clients: dict[str, str] = field(default_factory=dict)
     #: Variable -> operation surface ref, for values returned by a matched call.
     responses: dict[str, str] = field(default_factory=dict)
+    #: Function -> SDK root, when every return constructs or names that client.
+    factories: dict[str, str] = field(default_factory=dict)
+    #: Function -> ``(surface, symbol)``, when every return is that one SDK call.
+    helpers: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 def resolve_file(
@@ -152,8 +157,11 @@ def resolve_file(
     _collect_clients(tree.root_node, src, scope)
 
     by_symbol = smap.by_symbol()
+    _collect_one_hop(tree.root_node, src, scope, by_symbol)
+    _bind_one_hop(tree.root_node, src, scope)
     usages: list[Usage] = []
     usages.extend(_resolve_calls(tree.root_node, src, file_path, scope, smap, by_symbol))
+    usages.extend(_resolve_helper_params(tree.root_node, src, file_path, scope, smap))
     usages.extend(_resolve_response_reads(tree.root_node, src, file_path, scope, smap))
     usages.extend(_resolve_raw_http(tree.root_node, src, file_path, smap))
     if literal_probes:
@@ -223,6 +231,152 @@ def _collect_clients(root: object, src: bytes, scope: _Scope) -> None:
             scope.clients[tsutil.text(targets[0], src)] = root_module
 
 
+def _collect_one_hop(
+    root: object,
+    src: bytes,
+    scope: _Scope,
+    by_symbol: dict[str, list],
+) -> None:
+    """Record same-file helpers whose returns all name one client or one SDK call.
+
+    A function that returns two different values, or that returns another helper, is left
+    unrecorded. That is the hard stop for the hop.
+    """
+    for node in _walk(root):
+        if getattr(node, "type", None) != "function_definition":
+            continue
+        name_node = node.child_by_field_name("name")
+        if name_node is None:
+            continue
+        returns = _function_returns(node)
+        if not returns:
+            continue
+        name = tsutil.text(name_node, src)
+        client_roots = {_client_root(expr, src, scope) for expr in returns}
+        if None not in client_roots and len(client_roots) == 1:
+            scope.factories[name] = client_roots.pop()
+            continue
+        operations = {_operation_binding(expr, src, scope, by_symbol) for expr in returns}
+        if None not in operations and len(operations) == 1:
+            scope.helpers[name] = operations.pop()  # type: ignore[assignment]
+
+
+def _bind_one_hop(root: object, src: bytes, scope: _Scope) -> None:
+    """Bind ``client = get_client()`` and ``charge = load_charge()`` for one hop."""
+    for match in tsutil.matches(root, _ASSIGN_CALL_Q, "python"):  # type: ignore[arg-type]
+        targets = match.get("target") or []
+        callees = match.get("callee") or []
+        if not targets or not callees or callees[0].type != "identifier":
+            continue
+        helper = tsutil.text(callees[0], src)
+        target = tsutil.text(targets[0], src)
+        if helper in scope.factories:
+            scope.clients[target] = scope.factories[helper]
+        elif helper in scope.helpers:
+            scope.responses[target] = scope.helpers[helper][0]
+
+
+def _function_returns(function: object) -> list[object]:
+    """Return expressions of one function, ignoring returns in a nested function."""
+    body = function.child_by_field_name("body")  # type: ignore[attr-defined]
+    if body is None:
+        return []
+    found: list[object] = []
+    stack = list(body.named_children)
+    while stack:
+        current = stack.pop()
+        if current.type == "function_definition":
+            continue
+        if current.type == "return_statement" and current.named_children:
+            found.append(_unwrap_python(current.named_children[0]))
+            continue
+        stack.extend(current.named_children)
+    return found
+
+
+def _unwrap_python(node: object) -> object:
+    """Peel parentheses off a Python expression."""
+    current = node
+    while getattr(current, "type", None) == "parenthesized_expression" and current.named_children:  # type: ignore[attr-defined]
+        current = current.named_children[0]  # type: ignore[attr-defined]
+    return current
+
+
+def _client_root(expr: object, src: bytes, scope: _Scope) -> str | None:
+    """Return the SDK root a return expression produces, when it is a direct client."""
+    expr = _unwrap_python(expr)
+    if getattr(expr, "type", None) == "identifier":
+        name = tsutil.text(expr, src)  # type: ignore[arg-type]
+        return scope.clients.get(name) or scope.roots.get(name)
+    if getattr(expr, "type", None) != "call":
+        return None
+    function = expr.child_by_field_name("function")  # type: ignore[attr-defined]
+    dotted = tsutil.attribute_path(function, src) if function is not None else None
+    if dotted is None or not _rooted(dotted, scope):
+        return None
+    resolved = _rewrite_root(dotted, scope)
+    return _CLIENT_CONSTRUCTORS.get(resolved) or _CLIENT_CONSTRUCTORS.get(
+        scope.imported.get(dotted, "")
+    )
+
+
+def _operation_binding(
+    expr: object,
+    src: bytes,
+    scope: _Scope,
+    by_symbol: dict[str, list],
+) -> tuple[str, str] | None:
+    """Return the single SDK operation a return expression calls, when the root is direct."""
+    expr = _unwrap_python(expr)
+    if getattr(expr, "type", None) != "call":
+        return None
+    function = expr.child_by_field_name("function")  # type: ignore[attr-defined]
+    dotted = tsutil.attribute_path(function, src) if function is not None else None
+    if dotted is None or not _rooted(dotted, scope):
+        return None
+    symbol = f"py:{_rewrite_root(dotted, scope)}"
+    surfaces = sorted({entry.surface_ref for entry in by_symbol.get(symbol, ())})
+    if len(surfaces) != 1:
+        return None
+    return surfaces[0], symbol
+
+
+def _rooted(dotted: str, scope: _Scope) -> bool:
+    """Return whether a dotted path starts at an import or a client, not another helper."""
+    head = dotted.split(".")[0]
+    return head in scope.roots or head in scope.clients or head in scope.imported
+
+
+def _factory_chain(callee: object, src: bytes, scope: _Scope) -> str | None:
+    """Rewrite ``get_client().v1.charges.create`` to ``stripe.v1.charges.create``."""
+    parts: list[str] = []
+    current: object | None = callee
+    while getattr(current, "type", None) == "attribute":
+        attr = current.child_by_field_name("attribute")  # type: ignore[attr-defined]
+        obj = current.child_by_field_name("object")  # type: ignore[attr-defined]
+        if attr is None or obj is None:
+            return None
+        parts.append(tsutil.text(attr, src))
+        current = _unwrap_python(obj)
+    if getattr(current, "type", None) != "call":
+        return None
+    function = current.child_by_field_name("function")  # type: ignore[attr-defined]
+    if function is None or function.type != "identifier":
+        return None
+    root = scope.factories.get(tsutil.text(function, src))
+    if root is None or not parts:
+        return None
+    return ".".join([root, *reversed(parts)])
+
+
+def _walk(node: object) -> list[object]:
+    """Return a node and its named descendants."""
+    found = [node]
+    for child in getattr(node, "named_children", ()):
+        found.extend(_walk(child))
+    return found
+
+
 def _rewrite_root(dotted: str, scope: _Scope) -> str:
     """Rewrite the first segment of a dotted path through the alias and client tables."""
     head, _, tail = dotted.partition(".")
@@ -256,14 +410,19 @@ def _resolve_calls(
         if callee.type not in ("attribute", "identifier"):
             continue
         dotted = tsutil.attribute_path(callee, src)
+        via_helper = False
+        if dotted is None:
+            dotted = _factory_chain(callee, src, scope)
+            via_helper = dotted is not None
         if dotted is None:
             continue
         # The root must resolve through an import or a client binding. This single check is
-        # what rejects `billing.charges.create(...)` on an in-house class.
+        # what rejects `billing.charges.create(...)` on an in-house class. A factory chain
+        # already proved that root.
         head = dotted.split(".")[0]
-        if head not in scope.roots and head not in scope.clients and head not in scope.imported:
+        if not via_helper and not _rooted(dotted, scope):
             continue
-        resolved = _rewrite_root(dotted, scope)
+        resolved = dotted if via_helper else _rewrite_root(dotted, scope)
         symbol = f"py:{resolved}"
         entries = by_symbol.get(symbol)
         if not entries:
@@ -272,9 +431,18 @@ def _resolve_calls(
         surfaces = sorted({e.surface_ref for e in entries})
         ambiguous = len(surfaces) > 1
         # A bare class-qualified symbol such as `SessionService.create` really is ambiguous in
-        # user code; report every candidate but mark the resolution as weaker.
-        confidence = 0.6 if ambiguous else 1.0
-        rooted_via = "client_binding" if head in scope.clients else "import_alias"
+        # user code; report every candidate but mark the resolution as weaker. A helper hop
+        # is one step removed from the SDK, so it stays below a direct call.
+        if via_helper:
+            confidence = 0.85
+        else:
+            confidence = 0.6 if ambiguous else 1.0
+        if via_helper:
+            rooted_via = "helper"
+        elif head in scope.clients:
+            rooted_via = "client_binding"
+        else:
+            rooted_via = "import_alias"
 
         for surface in surfaces:
             out.append(
@@ -291,6 +459,7 @@ def _resolve_calls(
                 )
             )
             known_params = smap.params_for(surface)
+            hop = ("via:helper",) if via_helper else ()
             for kw_name, kw_node in _keyword_args(args[0], src):
                 # Membership in the SDK's parameter list is a confidence signal, never a
                 # filter. A parameter that upstream renamed or removed is precisely the one
@@ -307,7 +476,7 @@ def _resolve_calls(
                         symbol,
                         confidence if known else confidence * 0.9,
                         len(surfaces),
-                        (f"kwarg:{kw_name}", "in_sdk_params" if known else "absent_from_sdk"),
+                        (f"kwarg:{kw_name}", "in_sdk_params" if known else "absent_from_sdk", *hop),
                     )
                 )
             for key_name, key_node in _dict_keys(args[0], src):
@@ -322,9 +491,71 @@ def _resolve_calls(
                         symbol,
                         confidence if known else confidence * 0.9,
                         len(surfaces),
-                        (f"dict_key:{key_name}", "in_sdk_params" if known else "absent_from_sdk"),
+                        (
+                            f"dict_key:{key_name}",
+                            "in_sdk_params" if known else "absent_from_sdk",
+                            *hop,
+                        ),
                     )
                 )
+    return out
+
+
+def _resolve_helper_params(
+    root: object,
+    src: bytes,
+    file_path: str,
+    scope: _Scope,
+    smap: SurfaceMap,
+) -> list[Usage]:
+    """Bind arguments of ``pay(source=tok)`` when ``pay`` returns one SDK call.
+
+    The call inside the helper is already a finding. This hop adds the arguments the
+    caller passed, which is where a wrapped rename has to be edited.
+    """
+    out: list[Usage] = []
+    for match in tsutil.matches(root, _CALL_Q, "python"):  # type: ignore[arg-type]
+        callees = match.get("callee") or []
+        args = match.get("args") or []
+        calls = match.get("call") or []
+        if not callees or not args or not calls or callees[0].type != "identifier":
+            continue
+        binding = scope.helpers.get(tsutil.text(callees[0], src))
+        if binding is None:
+            continue
+        surface, symbol = binding
+        known_params = smap.params_for(surface)
+        evidence = ("via:helper", f"helper:{tsutil.text(callees[0], src)}")
+        for name, node in _keyword_args(args[0], src):
+            known = not known_params or name in known_params
+            out.append(
+                _usage(
+                    f"{surface}/param:{name}",
+                    "param_keyword",
+                    file_path,
+                    node,
+                    src,
+                    symbol,
+                    0.85 if known else 0.76,
+                    1,
+                    (*evidence, "in_sdk_params" if known else "absent_from_sdk"),
+                )
+            )
+        for name, node in _dict_keys(args[0], src):
+            known = not known_params or name in known_params
+            out.append(
+                _usage(
+                    f"{surface}/param:{name}",
+                    "param_dict_key",
+                    file_path,
+                    node,
+                    src,
+                    symbol,
+                    0.85 if known else 0.76,
+                    1,
+                    (*evidence, "in_sdk_params" if known else "absent_from_sdk"),
+                )
+            )
     return out
 
 

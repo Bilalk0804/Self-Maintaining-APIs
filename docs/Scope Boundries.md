@@ -11,10 +11,45 @@ domain contracts, PostgreSQL persistence, queue services, and fake GCP/gcloud bo
 
 Merchant source under scan is Python plus JavaScript and TypeScript. The surface map is
 still derived from the Python SDK. Node spellings are a translation of those symbols, not
-a second map built from `stripe-node`. Browser Stripe.js (`stripe.elements`) is not matched.
+a second map built from `stripe-node`. Django, FastAPI, Flask, Express, and Next.js do not
+get their own parsers. A server call written in Python or Node is scanned wherever it sits.
 A 2026-11-26 scan of four public Stripe sample repositories parsed their server calls and
 produced one finding against that month of spec changes. That scan is not a precision
 audit. Outreach waits on review-desk labels from a person who did not write the matcher.
+
+## Helper hop
+
+A direct SDK call is resolved at confidence 1.0. One extra hop, in the same file, resolves
+at 0.85. The hop applies when every return in a function is the same client or the same
+SDK call. Arguments passed to that function, and a field read on a variable assigned from
+it, belong to that call.
+
+```python
+def pay(body):
+    return client.v1.charges.create(body)
+
+pay(source="tok")          # source belongs to charges.create
+charge = pay()
+seen = charge.source       # source is a field of that call's result
+```
+
+The hop stops on purpose. These are not unfinished bugs:
+
+- The function returns two different SDK calls.
+- The function returns another helper. A second hop is out of scope.
+- The value is rebuilt in a dict, or the field name is computed.
+
+A missed wrapper costs one finding. A wrong finding costs the trust of the first teams
+who try the product. The stop prefers the second risk.
+
+## Still out of this version
+
+Browser Stripe.js and React Stripe.js stay unmatched. That includes `loadStripe`,
+`Elements`, and `PaymentElement` from `@stripe/stripe-js` and `@stripe/react-stripe-js`.
+They need their own symbol list, added only after this server hop has been labeled on
+real repositories. A browser run is not the way to close that gap: it can show that a
+page talked to Stripe, and it cannot name the line to change. The scan still does not
+execute the repository.
 
 ## Provider source adapters
 

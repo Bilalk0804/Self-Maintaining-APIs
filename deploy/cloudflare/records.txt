@@ -1,0 +1,9 @@
+# Names to recreate if the Cloudflare zone is deleted.
+# Proxy stays ON (orange cloud) for every row. The origin address is not stored here.
+# After the zone exists, scripts/exportDns.sh saves the live records, including the
+# address, into deploy/backups/ and can upload that file off the server.
+
+# name    type     content                          proxy
+# @       A        <origin address, dashboard only> Proxied
+# www     CNAME    @                                Proxied
+# api     CNAME    @                                Proxied
