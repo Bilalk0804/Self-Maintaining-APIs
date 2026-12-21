@@ -646,10 +646,11 @@ Production integrations are intentionally deferred behind typed, fake-first inte
 | GitHub repository source adapters | **Implemented** | Archive download, only indexable files extracted |
 | Review desk (local web UI) | **Implemented** | Label true/false/unsure to measure precision |
 | FastAPI app (`/v1/scans`, `/v1/dashboard/impact`, health) | **Implemented** | Auth0 RS256 JWT validation, tenant-scoped |
-| GitHub issue / draft-PR publisher | Implemented | Idempotent, strict input validation; token-based |
+| GitHub issue / draft-PR publisher | **Implemented, publish gated** | Idempotent; worker stays quiet until `DRIFTWATCH_ENABLE_PUBLISH=1` after the precision audit |
 | OpenAI-compatible model client | **Wired in `paypal-showcase`** | `gpt-4o-mini` when `OPENAI_API_KEY` is set. Every citation must quote the diff. No key uses the offline grounded client. `diff-spec` and `scan` stay deterministic |
 | Local sandbox runner | Development boundary only | Not a production security boundary |
-| `scan_repository` job consumer | **Not yet built** | The API enqueues the job; no worker consumes it yet |
+| `scan_repository` job consumer | **Implemented** | Worker scans, writes `.driftwatch/scan-<job>.json`, upserts `repo_scan` / `finding` |
+| GitHub publish from worker/CLI | **Gated off** | Code exists; worker publish requires `DRIFTWATCH_ENABLE_PUBLISH=1` **after** real-repo precision ≥ ~0.8. CLI `publish-findings` remains manual. |
 | Alert delivery, dashboard UI, billing | Planned | Contracts defined in `docs/productionContracts.md` |
 | GitHub App installation-token flow | Planned | |
 | Container / gVisor sandbox | Planned | |
@@ -1056,8 +1057,10 @@ These are deliberate and tracked, not oversights.
   The scorer compensates; production must derive per pinned version.
 - **Response-field resolution is intra-procedural and assignment-only.** Fields reached through a
   helper's return value, a dict round-trip or a comprehension are missed.
-- **No `scan_repository` consumer yet.** `POST /v1/scans` validates and enqueues; nothing
-  processes the job.
+- **Findings persist; auto-publish stays off until the precision audit.** Apply
+  `migrations/005ScanResults.sql`. Run `uv run python scripts/scanAuditRepos.py`, then
+  `driftwatch review --root .cache/reviews` and label true/false/unsure. Only after precision
+  ≈ 0.8 set `DRIFTWATCH_ENABLE_PUBLISH=1` with `DRIFTWATCH_GITHUB_TOKEN`.
 - **The model narrates PayPal showcase deltas only.** `diff-spec` and `scan` do not call it.
 - **Stripe `/v2/` operations** derive correctly but have no spec to diff against.
 - **Dependency prefilter** reads `requirements*.txt`, `pyproject.toml`, `Pipfile` and
@@ -1081,7 +1084,10 @@ These are deliberate and tracked, not oversights.
 - [x] Review desk and measured precision labels
 - [x] JavaScript and TypeScript server scan, camelCase keys, language-aware splice
 - [ ] Tester pass: one outside person scans a public JS/TS merchant repo and labels findings. Stop if precision is under about 0.8. Email after that, not before
-- [ ] `scan_repository` worker: clone, scan, persist findings, publish
+- [x] `scan_repository` worker: scan + persist `repo_scan` / `finding`
+- [ ] Real-repo precision audit: label 3–5 public JS/TS Stripe/PayPal scans in the review desk (≥ ~0.8)
+- [ ] Enable gated `GithubPublisher` on the worker (`DRIFTWATCH_ENABLE_PUBLISH=1`) after the audit
+- [ ] GitHub App installation tokens (token secret is a stopgap)
 - [ ] Wire the constrained LLM understanding stage into the pipeline
 - [ ] Audit ~20 real repositories; stop and fix if precision < ~0.8
 - [ ] GitHub App with per-job installation tokens and webhooks (PR outcome as feedback signal)

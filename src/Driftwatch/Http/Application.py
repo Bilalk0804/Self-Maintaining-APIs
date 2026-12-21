@@ -31,6 +31,9 @@ class ScanBody(BaseModel):
     provider: str = Field(min_length=1, max_length=50)
     commit_sha: str = Field(min_length=1, max_length=64)
     trigger: str = Field(default="manual", min_length=1, max_length=20)
+    github_repository: str | None = Field(default=None, max_length=200)
+    repo_mode: str = Field(default="issue_with_diff", min_length=1, max_length=32)
+    base_branch: str = Field(default="main", min_length=1, max_length=200)
 
 
 class ScanAccepted(BaseModel):
@@ -173,6 +176,9 @@ def create_app(
                 provider=body.provider,
                 commit_sha=body.commit_sha,
                 trigger=body.trigger,
+                github_repository=body.github_repository,
+                repo_mode=body.repo_mode,
+                base_branch=body.base_branch,
             ),
         )
         return ScanAccepted(

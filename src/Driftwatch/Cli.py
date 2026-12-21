@@ -403,6 +403,67 @@ def review(
         raise typer.BadParameter(str(exc)) from exc
 
 
+@app.command("publish-findings")
+def publish_findings(
+    findings: Path = typer.Option(..., help="Findings JSON from scan or scan worker."),
+    repository: str = typer.Option(..., help="GitHub slug owner/repo."),
+    token: str = typer.Option(
+        ...,
+        envvar="DRIFTWATCH_GITHUB_TOKEN",
+        help="GitHub token with issues/contents/pull-requests scope.",
+    ),
+    base_branch: str = typer.Option("main", help="Base branch for draft PRs."),
+    repo_mode: str = typer.Option("issue_with_diff", help="Trust-ladder ceiling."),
+) -> None:
+    """Publish gated findings as GitHub issues (or draft PRs when a patch is present)."""
+    from Driftwatch.Match.Resolver import Usage
+    from Driftwatch.Match.Scorer import Finding
+    from Driftwatch.Services.GithubPublisher import GithubPublisher
+    from Driftwatch.Services.ScanWorker import _publish_request
+
+    raw = json.loads(findings.read_text(encoding="utf-8"))
+    items = raw["findings"] if isinstance(raw, dict) and "findings" in raw else raw
+    publisher = GithubPublisher(token)
+    try:
+        published = 0
+        for item in items:
+            finding = Finding(
+                change_fingerprint=item["change_fingerprint"],
+                change_type=item["change_type"],
+                severity=item["severity"],
+                surface_ref=item["surface_ref"],
+                usage=Usage(**item["usage"]),
+                confidence=item["confidence"],
+                score_factors=item.get("score_factors") or {},
+                renamed_to=item.get("renamed_to"),
+                detail=item.get("detail", ""),
+            )
+            action = item.get("decided_action")
+            reason = item.get("decision_reason") or "cli publish"
+            if action is None:
+                action, reason = decide(finding, repo_mode=repo_mode)  # type: ignore[arg-type]
+            request = _publish_request(
+                finding=finding,
+                action=action,
+                reason=reason,
+                github_repository=repository,
+                base_branch=base_branch,
+                patch=None,
+            )
+            if request is None:
+                continue
+            artifact = publisher.publish(request)
+            published += 1
+            console.print(
+                f"[green]{artifact.kind}[/] #{artifact.number} "
+                f"({'created' if artifact.created else 'existing'}) {artifact.url}"
+            )
+        if published == 0:
+            console.print("[yellow]no findings met the publish threshold[/]")
+    finally:
+        publisher.close()
+
+
 @app.command("fix")
 def fix(
     repo: Path = typer.Option(..., help="Repository the findings came from."),

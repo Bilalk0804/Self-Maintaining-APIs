@@ -107,6 +107,11 @@ The following remain outside the current implementation scope:
 - Stripe Billing checkout and webhook processing.
 - Container or OS-level production sandbox isolation.
 - Complete database-backed dashboard and billing workflows.
+- Enabling worker GitHub publish before the real-repo precision audit clears ~0.8
+  (``DRIFTWATCH_ENABLE_PUBLISH`` stays off by default).
+- GitHub App installation-token minting (optional ``DRIFTWATCH_GITHUB_TOKEN`` is a stopgap).
+- Mapping findings to the full ``change_record`` catalog FK (``finding.change_fingerprint``
+  is stored as text until that join is provisioned).
 
 ##MVCC Rules
 - MVCC rules should be counter checked after the desgin of the database.

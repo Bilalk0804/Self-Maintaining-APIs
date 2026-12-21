@@ -19,7 +19,9 @@ _COMMIT_SHA_RE = re.compile(r"^(?:[0-9a-fA-F]{6,40}|[A-Za-z0-9_.-]{1,64})$")
 _REPO_ID_RE = re.compile(
     r"^(?:[0-9a-fA-F-]{36}|[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100})?)$"
 )
+_GITHUB_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _ALLOWED_TRIGGERS = frozenset({"scheduled", "new_change", "push", "manual"})
+_ALLOWED_MODES = frozenset({"off", "alert_only", "issue_with_diff", "pr_draft", "pr_ready"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +32,9 @@ class ScanRequest:
     provider: str
     commit_sha: str
     trigger: str = "manual"
+    github_repository: str | None = None
+    repo_mode: str = "issue_with_diff"
+    base_branch: str = "main"
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,17 +135,22 @@ class ScanController:
         if repository.account_id != principal.account_id:
             raise PermissionError("repository is not owned by the authenticated account")
         idempotency_key = self._idempotency_key(principal, request, repository.repository_id)
+        payload: dict[str, str] = {
+            "account_id": principal.account_id,
+            "repository_id": repository.repository_id,
+            "provider": request.provider,
+            "repository_path": str(repository.workspace),
+            "commit_sha": request.commit_sha,
+            "trigger": request.trigger,
+            "repo_mode": request.repo_mode,
+            "base_branch": request.base_branch,
+        }
+        if request.github_repository:
+            payload["github_repository"] = request.github_repository
         job_id = self._queue.enqueue(
             "scan_repository",
             idempotency_key,
-            {
-                "account_id": principal.account_id,
-                "repository_id": repository.repository_id,
-                "provider": request.provider,
-                "repository_path": str(repository.workspace),
-                "commit_sha": request.commit_sha,
-                "trigger": request.trigger,
-            },
+            payload,
             priority=50,
         )
         return ScanResponse(
@@ -175,7 +185,26 @@ class ScanController:
         if trigger not in _ALLOWED_TRIGGERS:
             raise ValueError(f"unsupported trigger {trigger!r}")
         get_provider(provider)
-        return ScanRequest(repo_id, provider, commit_sha, trigger)
+        repo_mode = request.repo_mode.strip() or "issue_with_diff"
+        if repo_mode not in _ALLOWED_MODES:
+            raise ValueError(f"unsupported repo_mode {repo_mode!r}")
+        base_branch = request.base_branch.strip() or "main"
+        if base_branch.startswith("-") or ".." in base_branch:
+            raise ValueError("invalid base_branch")
+        github_repository = None
+        if request.github_repository is not None and request.github_repository.strip():
+            github_repository = request.github_repository.strip()
+            if not _GITHUB_SLUG_RE.fullmatch(github_repository) or ".." in github_repository:
+                raise ValueError("invalid github_repository")
+        return ScanRequest(
+            repo_id,
+            provider,
+            commit_sha,
+            trigger,
+            github_repository,
+            repo_mode,
+            base_branch,
+        )
 
     @staticmethod
     def _idempotency_key(

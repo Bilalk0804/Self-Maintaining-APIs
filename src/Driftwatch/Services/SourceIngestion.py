@@ -10,7 +10,7 @@ from uuid import UUID
 
 import orjson
 
-from Driftwatch.Services.JobQueue import JobQueue
+from Driftwatch.Services.JobQueue import JobClaim, JobQueue
 from Driftwatch.Watch.PayloadIndexers import IndexedPayload, PayloadIndexer, PayloadIndexingError
 from Driftwatch.Watch.SourceAdapters import PollResult, SourceState
 
@@ -383,6 +383,11 @@ class SourceIndexWorker:
         claim = self._queue.claim(self._worker_id)
         if claim is None:
             return False
+        self.process(claim)
+        return True
+
+    def process(self, claim: JobClaim) -> None:
+        """Index one already-claimed ``index_source_snapshot`` job."""
         try:
             if claim.kind != "index_source_snapshot":
                 raise ValueError(f"unsupported source job kind: {claim.kind}")
@@ -398,9 +403,8 @@ class SourceIndexWorker:
                     str(error),
                 )
             self._queue.fail(claim.id, str(error))
-            return True
+            return
         except Exception as error:
             self._queue.fail(claim.id, "unexpected source indexing failure")
             raise RuntimeError("unexpected source indexing failure") from error
         self._queue.succeed(claim.id)
-        return True
