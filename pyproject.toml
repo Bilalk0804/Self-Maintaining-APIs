@@ -6,7 +6,7 @@ readme = "readme.md"
 authors = [{ name = "Bilal", email = "khanbilal080804@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "tree-sitter>=0.25",
+    "tree-sitter>=0.27.0",
     "tree-sitter-python>=0.25",
     "tree-sitter-typescript>=0.23",
     "pydantic>=2.9",
