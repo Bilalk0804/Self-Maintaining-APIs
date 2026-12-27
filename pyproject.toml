@@ -6,15 +6,15 @@ readme = "readme.md"
 authors = [{ name = "Bilal", email = "khanbilal080804@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "tree-sitter>=0.27.0",
+    "tree-sitter>=0.25",
     "tree-sitter-python>=0.25",
     "tree-sitter-typescript>=0.23",
     "pydantic>=2.9",
-    "httpx2>=2.18.1",
+    "httpx2>=2.16.0",
     "typer>=0.15",
     "orjson>=3.10",
     "PyJWT[crypto]>=2.9",
-    "fastapi>=0.115",
+    "fastapi>=0.168.3",
     "psycopg[binary]>=3.2",
     "rich>=13.9",
     "uvicorn[standard]>=0.34",
@@ -28,10 +28,10 @@ driftwatch-worker = "Driftwatch.Worker:main"
 driftwatch-poller = "Driftwatch.Poller:main"
 
 [dependency-groups]
-dev = ["pytest>=8.3", "ruff>=0.17.8"]
+dev = ["pytest>=8.3", "ruff>=0.8"]
 
 [build-system]
-requires = ["uv_build>=0.14.0,<0.15.0"]
+requires = ["uv_build>=0.12.23,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
