@@ -7,7 +7,7 @@
 [![CI](https://github.com/Bilalk0804/Self-Maintaining-APIs/actions/workflows/ci.yml/badge.svg)](https://github.com/Bilalk0804/Self-Maintaining-APIs/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
 ![tree-sitter](https://img.shields.io/badge/parsing-tree--sitter-6E9F18)
 ![uv](https://img.shields.io/badge/packaging-uv-DE5FE9)
 ![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64)
