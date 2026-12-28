@@ -28,7 +28,7 @@ driftwatch-worker = "Driftwatch.Worker:main"
 driftwatch-poller = "Driftwatch.Poller:main"
 
 [dependency-groups]
-dev = ["pytest>=8.3", "ruff>=0.17.8"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.8"]
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
