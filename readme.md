@@ -686,7 +686,7 @@ uv run pytest tests/unit        # fast tests, no database required
 
 ```bash
 # 1. Derive the endpoint -> code-symbol map from SDK source, cross-checked against the spec
-uv run driftwatch derive-map --sdk-root .cache/stripe-python \
+uv run driftwatch derive-map --sdk-root .cache/stripe-python-v17 \
                              --out .cache/surface_map.json --spec .cache/spec_T2.json
 
 # 2. Diff two real revisions of Stripe's OpenAPI document into classified changes
@@ -1053,25 +1053,32 @@ These are deliberate and tracked, not oversights.
 
 - **Matcher precision is measured on a fixture, not yet on the wild.** A hand-audit of real
   public repositories with the review desk is the honest next test.
-- **The Surface Map is derived from SDK `master`**, not from the version each repository pins.
-  The scorer compensates; production must derive per pinned version.
+- **The benchmark Surface Map is derived from pinned `stripe-python` v17.0.0**, not from the
+  version each scanned repository pins. Production must derive or select a map per dependency
+  version.
 - **Response-field resolution is intra-procedural and assignment-only.** Fields reached through a
   helper's return value, a dict round-trip or a comprehension are missed.
-- **Findings persist; auto-publish stays off until the precision audit.** Apply
-  `migrations/005ScanResults.sql`. Run `uv run python scripts/scanAuditRepos.py`, then
-  `driftwatch review --root .cache/reviews` and label true/false/unsure. Only after precision
-  ≈ 0.8 set `DRIFTWATCH_ENABLE_PUBLISH=1` with `DRIFTWATCH_GITHUB_TOKEN`.
+- **Findings persist; auto-publish stays off until an independent audit.** Run
+  `uv run python scripts/runPinnedAudit.py` against the pinned manifest, then have a reviewer
+  other than the matcher author complete the generated label templates. Include relevant
+  missed usages and set `missed_usage_audit_complete` only after searching them. Run
+  `uv run python scripts/evaluateAudit.py --labels-dir .cache/benchmark-runs/<run_id>/labels --matcher-author <id>`.
+  The manifest gate requires at least 3 repositories, 20 labeled findings, 20 confirmed
+  changed-surface usages, and precision/recall each at least 0.8. Incomplete labels fail the
+  gate. Publishing remains disabled until the independent audit passes.
 - **The model narrates PayPal showcase deltas only.** `diff-spec` and `scan` do not call it.
 - **Stripe `/v2/` operations** derive correctly but have no spec to diff against.
 - **Dependency prefilter** reads `requirements*.txt`, `pyproject.toml`, `Pipfile` and
   `package.json`. Lockfile parsing (`poetry.lock`, `package-lock.json`, `yarn.lock`,
   `pnpm-lock.yaml`) is designed but not implemented.
-- **Languages:** Python and Node server code (JavaScript and TypeScript). Browser Stripe.js
-  is not matched. The surface map is still the Python SDK, with camelCase as a spelling
-  translation.
-- **Public sample scan, 2026-11-26.** Four Stripe sample repositories parsed. One finding.
-  That is not the precision audit. The next step is review-desk labels on a merchant
-  checkout before any testing email is sent.
+- **Languages:** Python and Node server code (JavaScript and TypeScript) are matched against
+  the Python-derived Stripe Surface Map, with camelCase as a spelling translation. Browser
+  Stripe.js/React Stripe.js usage is inventoried separately; it is not matched to API changes.
+- **Public benchmark:** `benchmarks/stripe-audit.json` pins OpenAPI revisions, the Surface Map
+  digest, and public repository commits, including server and browser positive controls.
+  `scripts/runPinnedAudit.py` records findings, inputs, runtime, file counts, durations, and
+  scan metadata. Generated labels still require an independent reviewer; the benchmark does
+  not claim precision or recall until findings and relevant missed usages are labeled.
 - **License:** MIT, in `LICENSE`.
 
 ---
@@ -1083,9 +1090,12 @@ These are deliberate and tracked, not oversights.
 - [x] PayPal as a first-class provider
 - [x] Review desk and measured precision labels
 - [x] JavaScript and TypeScript server scan, camelCase keys, language-aware splice
+- [x] Pinned public audit manifest, input checksums, scan metadata, and positive controls
+- [x] Browser Stripe.js usage inventory, isolated from server API drift findings
 - [ ] Tester pass: one outside person scans a public JS/TS merchant repo and labels findings. Stop if precision is under about 0.8. Email after that, not before
 - [x] `scan_repository` worker: scan + persist `repo_scan` / `finding`
-- [ ] Real-repo precision audit: label 3–5 public JS/TS Stripe/PayPal scans in the review desk (≥ ~0.8)
+- [ ] Independent real-repository precision/recall audit: label 3–5 pinned public scans and manually review missed usages before evaluating the gates
+- [ ] Derive a versioned client Stripe.js surface map and match client-library changes separately from server API changes
 - [ ] Enable gated `GithubPublisher` on the worker (`DRIFTWATCH_ENABLE_PUBLISH=1`) after the audit
 - [ ] GitHub App installation tokens (token secret is a stopgap)
 - [ ] Wire the constrained LLM understanding stage into the pipeline
