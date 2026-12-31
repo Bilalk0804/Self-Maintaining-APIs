@@ -44,12 +44,13 @@ who try the product. The stop prefers the second risk.
 
 ## Still out of this version
 
-Browser Stripe.js and React Stripe.js stay unmatched. That includes `loadStripe`,
-`Elements`, and `PaymentElement` from `@stripe/stripe-js` and `@stripe/react-stripe-js`.
-They need their own symbol list, added only after this server hop has been labeled on
-real repositories. A browser run is not the way to close that gap: it can show that a
-page talked to Stripe, and it cannot name the line to change. The scan still does not
-execute the repository.
+Browser Stripe.js and React Stripe.js are inventoried separately, not matched to API
+changes. The inventory recognizes imported calls/components such as `loadStripe`,
+`Elements`, and `PaymentElement` from `@stripe/stripe-js` and
+`@stripe/react-stripe-js`; it is review evidence, not a drift finding. Client SDK
+version-diffing and a proven mapping from client symbols to API changes remain deferred
+until the server matcher has an independently labeled real-repository audit. The scan
+still does not execute the repository.
 
 ## Provider source adapters
 

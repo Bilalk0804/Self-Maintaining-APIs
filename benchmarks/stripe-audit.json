@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "name": "stripe-server-and-browser-audit",
+  "specs": {
+    "before": {
+      "path": ".cache/spec_T0.json",
+      "revision": "stripe/openapi@30d3391cc09a0f67ad29bee002f570811b19e1da",
+      "sha256": "f0e0fc8fffbffda45bf5f3df59846443c1d47a3cfcbfae232eedf4743124ebee"
+    },
+    "after": {
+      "path": ".cache/spec_T2.json",
+      "revision": "stripe/openapi@bcfd59f49dcac84a84d63d304c62793dff6e5916",
+      "sha256": "7cff4cc46d0654101a36a3302f7544640f5f73e4f3cad6f264f0e23c19fa1776"
+    }
+  },
+  "surface_map": {
+    "path": ".cache/surface_map.json",
+    "source": "stripe/stripe-python@22e7da79a337b81345b86723416b8b94a28b2359 (v17.0.0)",
+    "sha256": "5b886025b91600b10b3450d80498fdcb5eff54dd356de68648548d46822b98c3"
+  },
+  "evaluation_gates": {
+    "minimum_public_repositories": 3,
+    "minimum_labeled_findings": 20,
+    "minimum_changed_surface_usages": 20,
+    "minimum_precision": 0.8,
+    "minimum_recall": 0.8
+  },
+  "repositories": [
+    {
+      "id": "accept-a-payment-current",
+      "url": "https://github.com/stripe-samples/accept-a-payment",
+      "commit_sha": "3f4dfbb732ca90bfe07c337cf672993d15ef67ce",
+      "role": "current-baseline"
+    },
+    {
+      "id": "checkout-one-time-payments-current",
+      "url": "https://github.com/stripe-samples/checkout-one-time-payments",
+      "commit_sha": "54366875481aa6e17d0e61fd376761e5894a7a39",
+      "role": "current-baseline"
+    },
+    {
+      "id": "subscription-use-cases-current",
+      "url": "https://github.com/stripe-samples/subscription-use-cases",
+      "commit_sha": "48df25047f426fe8712ceaf0dc58d433d609cbf5",
+      "role": "current-baseline"
+    },
+    {
+      "id": "nextjs-subscription-payments-current",
+      "url": "https://github.com/vercel/nextjs-subscription-payments",
+      "commit_sha": "bdd0813206e47e6b218d42f15a7976c8a0d3c3eb",
+      "role": "current-baseline"
+    },
+    {
+      "id": "checkout-single-subscription-current",
+      "url": "https://github.com/stripe-samples/checkout-single-subscription",
+      "commit_sha": "e10502c690110040377bb05bb3916a8a19ee034b",
+      "role": "current-baseline"
+    },
+    {
+      "id": "checkout-sessions-positive-control",
+      "url": "https://github.com/vercel/nextjs-subscription-payments",
+      "commit_sha": "86977908ad7219610138855dfc5ce892d0991dfb",
+      "role": "positive-control",
+      "positive_controls": [
+        {
+          "kind": "server-api-parameter",
+          "surface_ref": "api:stripe/op:post_v1_checkout_sessions/param:payment_method_types",
+          "change_type": "param_renamed",
+          "file_path": "app/api/create-checkout-session/route.ts",
+          "source_line": 33
+        }
+      ]
+    },
+    {
+      "id": "browser-stripe-positive-control",
+      "url": "https://github.com/stripe-samples/accept-a-payment",
+      "commit_sha": "23601f1793d13a09214261e13af99e56023d0514",
+      "role": "browser-inventory-control",
+      "browser_controls": [
+        {
+          "file_path": "custom-payment-flow/client/react-cra/src/Card.js",
+          "symbol": "useStripe"
+        }
+      ]
+    }
+  ]
+}

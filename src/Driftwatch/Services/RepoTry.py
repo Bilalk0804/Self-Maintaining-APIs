@@ -6,6 +6,7 @@ The download is a source archive. Nothing in the repository is executed.
 from __future__ import annotations
 
 import io
+import re
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -112,8 +113,17 @@ def _stripe_changes(cache_dir: Path) -> tuple[list[Delta], SurfaceMap]:
     return deltas, surface_map
 
 
-def _download_repo(owner: str, repo: str, root: Path) -> None:
-    archive_url = f"https://codeload.github.com/{owner}/{repo}/tar.gz/HEAD"
+def _download_repo(
+    owner: str,
+    repo: str,
+    root: Path,
+    *,
+    commit_sha: str | None = None,
+) -> None:
+    if commit_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+        raise ValueError("repository revision must be a full lowercase commit SHA")
+    archive_ref = commit_sha or "HEAD"
+    archive_url = f"https://codeload.github.com/{owner}/{repo}/tar.gz/{archive_ref}"
     client = httpx2.Client(timeout=60, trust_env=False, follow_redirects=True)
     try:
         with client.stream(

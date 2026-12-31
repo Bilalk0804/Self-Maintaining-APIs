@@ -48,13 +48,21 @@ class _Clients:
         self.results: dict[str, str] = {}
 
 
-def resolve_file(src: bytes, file_path: str, smap: SurfaceMap) -> list[Usage]:
+def resolve_file(
+    src: bytes,
+    file_path: str,
+    smap: SurfaceMap,
+    *,
+    changed_params: dict[str, frozenset[str]] | None = None,
+) -> list[Usage]:
     """Resolve SDK calls, request keys, and raw provider paths in one script file.
 
     Args:
         src: Source bytes of a ``.js``, ``.jsx``, ``.mjs``, ``.ts``, or ``.tsx`` file.
         file_path: Path relative to the repository, used as the finding anchor.
         smap: Surface map whose symbol tails are matched against client calls.
+        changed_params: Changed parameter names keyed by operation surface, sourced from
+            the specific API diff being scanned.
 
     Returns:
         Usages whose receiver is the provider SDK. A file that does not parse is empty.
@@ -67,8 +75,9 @@ def resolve_file(src: bytes, file_path: str, smap: SurfaceMap) -> list[Usage]:
     clients = _clients(root, src, smap.sdk_package)
     exact, tails = _symbol_indexes(smap)
     _bind_result_helpers(root, src, smap, clients, exact, tails)
-    usages = _resolve_calls(root, src, file_path, smap, clients)
-    usages.extend(_resolve_helper_params(root, src, file_path, smap, clients))
+    changed_params = changed_params or {}
+    usages = _resolve_calls(root, src, file_path, smap, clients, changed_params)
+    usages.extend(_resolve_helper_params(root, src, file_path, smap, clients, changed_params))
     _bind_result_names(root, src, clients)
     usages.extend(_resolve_result_fields(root, src, file_path, smap, clients))
     usages.extend(_resolve_raw_http(root, src, file_path, smap))
@@ -81,6 +90,7 @@ def _resolve_calls(
     file_path: str,
     smap: SurfaceMap,
     clients: _Clients,
+    changed_params: dict[str, frozenset[str]],
 ) -> list[Usage]:
     """Resolve member calls whose receiver is the provider client."""
     exact, tails = _symbol_indexes(smap)
@@ -123,7 +133,10 @@ def _resolve_calls(
                 candidate_count=1,
             )
         )
-        out.extend(_param_usages(arguments, src, out[-1], smap.params_for(entry.surface_ref)))
+        params = smap.params_for(entry.surface_ref) | changed_params.get(
+            entry.surface_ref, frozenset()
+        )
+        out.extend(_param_usages(arguments, src, out[-1], params))
     return out
 
 
@@ -766,6 +779,7 @@ def _resolve_helper_params(
     file_path: str,
     smap: SurfaceMap,
     clients: _Clients,
+    changed_params: dict[str, frozenset[str]],
 ) -> list[Usage]:
     """Bind object keys passed to a helper onto the SDK call that helper returns."""
     out: list[Usage] = []
@@ -782,7 +796,9 @@ def _resolve_helper_params(
         entry = clients.helpers.get(_node_text(function))
         if entry is None:
             continue
-        params = smap.params_for(entry.surface_ref)
+        params = smap.params_for(entry.surface_ref) | changed_params.get(
+            entry.surface_ref, frozenset()
+        )
         for argument in arguments.named_children:
             if argument.type != "object":
                 continue

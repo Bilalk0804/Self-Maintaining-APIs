@@ -215,11 +215,21 @@ def _parse_module(tree: object, src: bytes, dotted: str) -> _Module:
         body = body_nodes[0]
         class_key: ClassKey = (dotted, class_name)
 
-        if is_params_module:
+        class_node = next(
+            (node for node in cls_match.get("cls", []) if getattr(node, "type", None) == "class_definition"),
+            None,
+        )
+        class_header = (
+            src[class_node.start_byte : body.start_byte].decode("utf-8", errors="replace")
+            if class_node is not None
+            else ""
+        )
+        if is_params_module or "TypedDict" in class_header:
             fields = _annotated_fields(body, src)
             if fields:
                 mod.typed_dicts[class_key] = fields
-            continue
+            if is_params_module:
+                continue
 
         for asg in tsutil.matches(body, _ASSIGN_STR_Q, "python"):
             lhs, val = asg.get("name") or [], asg.get("value") or []

@@ -74,12 +74,19 @@ def scan_repo(repo_root: Path, deltas: list[Delta], smap: SurfaceMap) -> ScanRes
 
     literal_map = {value: ref for ref, value in _literal_pairs(deltas)}
     deltas_by_surface: dict[str, list[Delta]] = {}
+    changed_params: dict[str, set[str]] = {}
     for delta in deltas:
         deltas_by_surface.setdefault(delta.surface_ref, []).append(delta)
+        operation, separator, parameter = delta.surface_ref.partition("/param:")
+        if separator and parameter:
+            changed_params.setdefault(operation, set()).add(parameter)
+    changed_params_by_operation = {
+        operation: frozenset(parameters) for operation, parameters in changed_params.items()
+    }
 
     seen: set[str] = set()
     for path in candidate_files:
-        usages = _usages_for(path, repo_root, smap, literal_map)
+        usages = _usages_for(path, repo_root, smap, literal_map, changed_params_by_operation)
         if usages is None:
             continue
         result.files_parsed += 1
@@ -158,6 +165,7 @@ def _usages_for(
     repo_root: Path,
     smap: SurfaceMap,
     literal_map: dict[str, str],
+    changed_params: dict[str, frozenset[str]],
 ) -> list[Usage] | None:
     """Parse one candidate file, or return ``None`` when this scan cannot read it."""
     if path.suffix != ".py" and path.suffix not in _SCRIPT_SUFFIXES:
@@ -169,7 +177,7 @@ def _usages_for(
     rel = path.relative_to(repo_root).as_posix()
     if path.suffix == ".py":
         return resolve_file(src, rel, smap, literal_probes=literal_map)
-    return resolve_typescript_file(src, rel, smap)
+    return resolve_typescript_file(src, rel, smap, changed_params=changed_params)
 
 
 def _relevant_deltas(usage_ref: str, by_surface: dict[str, list[Delta]]) -> list[Delta]:

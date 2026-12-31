@@ -63,6 +63,38 @@ def test_scan_finds_a_typescript_checkout_call(tmp_path: Path) -> None:
     assert any(finding.change_type == "param_renamed" for finding in result.findings)
 
 
+def test_scan_uses_changed_parameter_even_when_surface_map_lacks_it(tmp_path: Path) -> None:
+    surface = "api:stripe/op:post_v1_checkout_sessions"
+    surface_map = SurfaceMap(
+        provider="stripe",
+        language="python",
+        sdk_package="stripe",
+        sdk_version="test",
+        entries=[
+            SurfaceMapEntry(
+                surface_ref=surface,
+                symbol_ref="py:stripe.checkout.sessions.create",
+            )
+        ],
+    )
+    (tmp_path / "package.json").write_text(
+        '{"dependencies": {"stripe": "^17.0.0"}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "pay.ts").write_text(
+        'import Stripe from "stripe";\n'
+        'const stripe = new Stripe("sk_test");\n'
+        "stripe.checkout.sessions.create({ payment_method_types: ['card'] });\n",
+        encoding="utf-8",
+    )
+
+    result = scan_repo(tmp_path, [REAL_RENAME], surface_map)
+
+    assert len(result.findings) == 1
+    assert result.findings[0].change_type == "param_renamed"
+    assert result.findings[0].usage.surface_ref.endswith("/param:payment_method_types")
+
+
 def test_scan_renames_a_camel_case_typescript_key(tmp_path: Path) -> None:
     surface = "api:stripe/op:post_v1_checkout_sessions"
     surface_map = SurfaceMap(

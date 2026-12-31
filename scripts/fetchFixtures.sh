@@ -33,19 +33,20 @@ for name in "${!SPECS[@]}"; do
   mv "$CACHE/$name.tmp" "$CACHE/$name"
 done
 
-STRIPE_PYTHON_REF="v11.2.0"
+STRIPE_PYTHON_REF="22e7da79a337b81345b86723416b8b94a28b2359"
 
-# stripe-python at a pinned tag, the source the Stripe Surface Map is derived from.
-if [[ -d "$CACHE/stripe-python/stripe" ]]; then
+# stripe-python at a pinned commit with the generated service and TypedDict sources
+# consumed by the Surface Map deriver.
+if [[ -d "$CACHE/stripe-python-v17/stripe" ]]; then
   echo "have stripe-python"
 else
-  echo "fetching stripe-python ($STRIPE_PYTHON_REF)"
+  echo "fetching stripe-python v17.0.0 ($STRIPE_PYTHON_REF)"
   curl --proto '=https' --tlsv1.2 -sSfL --max-filesize 50000000 \
     -o "$CACHE/sp.tar.gz" \
-    "https://codeload.github.com/stripe/stripe-python/tar.gz/refs/tags/${STRIPE_PYTHON_REF}"
-  mkdir -p "$CACHE/stripe-python"
+    "https://codeload.github.com/stripe/stripe-python/tar.gz/${STRIPE_PYTHON_REF}"
+  mkdir -p "$CACHE/stripe-python-v17"
   tar xzf "$CACHE/sp.tar.gz" \
-    -C "$CACHE/stripe-python" \
+    -C "$CACHE/stripe-python-v17" \
     --strip-components=1 \
     --no-same-owner \
     --no-same-permissions
