@@ -21,7 +21,7 @@ SAMPLE_REPO = REPO_ROOT / "tests" / "fixtures" / "sampleRepo"
 @pytest.fixture(scope="session")
 def stripe_sdk_root() -> Path:
     """Path to a stripe-python checkout, or skip."""
-    path = CACHE / "stripe-python"
+    path = CACHE / "stripe-python-v17"
     if not (path / "stripe").is_dir():
         pytest.skip("stripe-python not cached; run scripts/fetchFixtures.sh")
     return path
