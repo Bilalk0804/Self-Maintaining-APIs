@@ -16,7 +16,7 @@ from Driftwatch.Controllers.Auth import (
     AuthenticationError,
 )
 from Driftwatch.Http.TryApp import create_try_app
-from Driftwatch.Services.RepoTry import _extract_sources, parse_github_repo_url
+from Driftwatch.Services.RepoTry import _download_repo, _extract_sources, parse_github_repo_url
 
 
 def test_parse_github_repo_url_accepts_a_public_repository() -> None:
@@ -41,6 +41,11 @@ def test_parse_github_repo_url_accepts_a_public_repository() -> None:
 def test_parse_github_repo_url_rejects_anything_else(url: str) -> None:
     with pytest.raises(ValueError):
         parse_github_repo_url(url)
+
+
+def test_pinned_download_rejects_branch_names() -> None:
+    with pytest.raises(ValueError, match="full lowercase commit SHA"):
+        _download_repo("acme", "billing", Path("."), commit_sha="main")
 
 
 def test_extract_sources_keeps_dependency_manifests() -> None:
